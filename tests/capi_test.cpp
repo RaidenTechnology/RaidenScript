@@ -660,6 +660,69 @@ void t21() {
     rs_free(vm);
 }
 
+// 22 — f-string interpolasyonu içinde tırnaklı dize (SPEC §9 lexer kuralı 3).
+//
+// Spec, `{...}` bölümünün alt-lexer'la yeniden tarandığını ve dış metnin
+// tırnağının iç ifadeyi BAĞLAMADIĞINI söylüyor: `f"kredi: {oyuncu["kredi"]}"`
+// geçerli (karar tablosu 6. satır). Parser gövdeyi zaten böyle çözüyor; gövdeyi
+// erken kesen yer lexer'dı — `scanString` ilk eşleşen tırnakta metni kapatıp
+// süslü parantez derinliğine hiç bakmıyordu.
+void t22() {
+    rs_vm* vm = rs_new();
+    const int e = rs_eval(vm,
+                          "fn yankila(x):\n"
+                          "    return x\n"
+                          // SPEC §9 kural 3'ün birebir örneği.
+                          "fn specOrnek():\n"
+                          "    oyuncu = {\"kredi\": \"7\"}\n"
+                          "    return f\"kredi: {oyuncu[\"kredi\"]}\"\n"
+                          // Çağrı argümanı olarak çift tırnaklı dize.
+                          "fn cagriIcinde():\n"
+                          "    return f\"[{yankila(\"ok\")}]\"\n"
+                          // İç dizedeki süslü parantez derinliği bozmamalı.
+                          "fn susluIceren():\n"
+                          "    return f\"{yankila(\"{}\")}\"\n"
+                          // Zaten çalışan hâl — gerileme koruması.
+                          "fn tekTirnak():\n"
+                          "    d = {\"k\": \"v\"}\n"
+                          "    return f\"{d['k']}\"\n"
+                          // '{{' / '}}' kaçışları bozulmamalı.
+                          "fn susluKacis():\n"
+                          "    return f\"{{x}}\"\n"
+                          // Üç tırnaklı f-string içinde de aynı kural.
+                          "fn ucluTirnak():\n"
+                          "    d = {\"a\": \"b\"}\n"
+                          "    return f\"\"\"x{d[\"a\"]}y\"\"\"\n"
+                          // İç dizede kaçışlı tırnak: gövde ham taşınır, alt-lexer çözer.
+                          "fn kacisliTirnak():\n"
+                          "    return f\"{yankila(\"a\\\"b\")}\"\n",
+                          "t22.rai");
+    bildir(e == 0, "t22 betigi derlendi", rs_last_error(vm));
+
+    struct Bekleme {
+        const char* fn;
+        const char* deger;
+        const char* ad;
+    };
+    const Bekleme beklenen[] = {
+        {"specOrnek", "kredi: 7", "SPEC ornegi: f\"...{oyuncu[\"kredi\"]}\""},
+        {"cagriIcinde", "[ok]", "interpolasyonda cift tirnakli arguman"},
+        {"susluIceren", "{}", "ic dizedeki suslu parantez derinligi bozmuyor"},
+        {"tekTirnak", "v", "tek tirnakli ic dize hala calisiyor"},
+        {"susluKacis", "{x}", "'{{' / '}}' kacislari bozulmadi"},
+        {"ucluTirnak", "xby", "uc tirnakli f-string icinde cift tirnak"},
+        {"kacisliTirnak", "a\"b", "ic dizede kacisli tirnak"},
+    };
+    for (const auto& b : beklenen) {
+        double out = 0.0;
+        const int c = rs_call(vm, b.fn, nullptr, 0, &out);
+        const char* g = rs_result_str(vm);
+        bildir(c == 0 && g != nullptr && std::strcmp(g, b.deger) == 0, b.ad,
+               g != nullptr ? std::string(g) : std::string("<NULL> ") + rs_last_error(vm));
+    }
+    rs_free(vm);
+}
+
 }  // namespace
 
 int main() {
@@ -685,6 +748,7 @@ int main() {
     t19();
     t20();
     t21();
+    t22();
     std::cout << "\ngecen: " << gecen << "  kalan: " << kalan << '\n';
     return kalan == 0 ? 0 : 1;
 }

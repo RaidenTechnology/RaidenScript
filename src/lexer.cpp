@@ -328,8 +328,66 @@ void Lexer::scanString(char tirnak, bool ham, bool bicimli, std::uint32_t basla)
     std::string deger;
     bool kapandi = false;
 
+    // f-string'de `{...}` bölgesinin içi koddur ve dış metnin tırnağı orada
+    // BAĞLAMAZ: `f"kredi: {oyuncu["kredi"]}"` geçerlidir (SPEC §9 lexer kuralı 3,
+    // karar tablosu 6). Gövde yine ham taşınır — parser alt-lexer'la çözer; burada
+    // sadece gövdenin nerede bittiğini doğru bulmak için derinlik sayılır.
+    int suslu = 0;         // interpolasyon derinliği (0 = düz metin bölgesi)
+    char icTirnak = '\0';  // interpolasyonun içindeki dizenin tırnağı
+
     while (!eof()) {
         const char c = peek();
+
+        if (c == '\n' && !uclu) {
+            break;  // tek satırlık metin satır sonunda kapanmalı
+        }
+
+        if (bicimli) {
+            if (icTirnak != '\0') {
+                // İç dizedeyiz: kaçış bir sonrakini yutar (alt-lexer da öyle
+                // okuyacak), eşleşen tırnak kapatır, süslü parantez sayılmaz.
+                if (c == '\\' && peek(1) != '\0' && !(peek(1) == '\n' && !uclu)) {
+                    deger += c;
+                    deger += peek(1);
+                    i_ += 2;
+                    continue;
+                }
+                if (c == icTirnak) {
+                    icTirnak = '\0';
+                }
+                deger += c;
+                ++i_;
+                continue;
+            }
+            if (suslu > 0) {
+                if (c == '"' || c == '\'') {
+                    icTirnak = c;
+                } else if (c == '{') {
+                    ++suslu;
+                } else if (c == '}') {
+                    --suslu;
+                }
+                deger += c;
+                ++i_;
+                continue;
+            }
+            // Düz metin bölgesi: '{{' ve '}}' kaçıştır (parser çözer, gövdede ham
+            // kalır), tek '{' interpolasyon açar. Diğer karakterler alttan akar.
+            if (c == '{' || c == '}') {
+                if (peek(1) == c) {
+                    deger += c;
+                    deger += c;
+                    i_ += 2;
+                    continue;
+                }
+                if (c == '{') {
+                    ++suslu;
+                }
+                deger += c;
+                ++i_;
+                continue;
+            }
+        }
 
         if (c == tirnak) {
             if (!uclu) {
@@ -345,10 +403,6 @@ void Lexer::scanString(char tirnak, bool ham, bool bicimli, std::uint32_t basla)
             deger += c;
             ++i_;
             continue;
-        }
-
-        if (c == '\n' && !uclu) {
-            break;  // tek satırlık metin satır sonunda kapanmalı
         }
 
         // f-string ve ham metinde kaçış çözülmez: gövde ham korunur.

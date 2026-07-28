@@ -1066,6 +1066,9 @@ ExprPtr Parser::fstring(const Token& t) {
         while (j < s.size() && derinlik > 0) {
             const char c = s[j];
             if (tirnak != '\0') {
+                // Kaçış bir sonrakini yutar; lexer gövdeyi keserken de böyle
+                // saydı, iki tarafın iç dizeyi aynı yerde bitirmesi şart.
+                if (c == '\\' && j + 1 < s.size()) { j += 2; continue; }
                 if (c == tirnak) { tirnak = '\0'; }
             } else if (c == '"' || c == '\'') {
                 tirnak = c;
@@ -1092,7 +1095,11 @@ ExprPtr Parser::fstring(const Token& t) {
             char q2 = '\0';
             for (std::size_t m = 0; m < ic.size(); ++m) {
                 const char c = ic[m];
-                if (q2 != '\0') { if (c == q2) { q2 = '\0'; } continue; }
+                if (q2 != '\0') {
+                    if (c == '\\' && m + 1 < ic.size()) { ++m; continue; }
+                    if (c == q2) { q2 = '\0'; }
+                    continue;
+                }
                 if (c == '"' || c == '\'') { q2 = c; continue; }
                 if (c == '(' || c == '[' || c == '{') { ++d2; continue; }
                 if (c == ')' || c == ']' || c == '}') { --d2; continue; }
