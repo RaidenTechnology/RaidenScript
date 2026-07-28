@@ -7,6 +7,32 @@ olduğunu görsün.
 Döngünün kuralları `tools/selfdev-prompt.txt`'te, karar mantığı `tools/selfdev.rai`
 içinde, dosya/süreç köprüsü `tools/rsdev.cpp`'de.
 
+## ⚠ ÖNCE BUNU OKU — `selfdev-build.cmd` kırık derlemeyi YEŞİL bildiriyor
+
+**İnsan eli gerekiyor; döngüyü çalıştıran dosyalara turlar dokunamıyor (kural).**
+
+`tools/selfdev-build.cmd`, `make` başarısız olduğunda 1 değil **0** döndürüyor.
+Test kırıldığında (`exit /b 2`) doğru çalışıyor; derleme kırıldığında
+(`exit /b 1`) çalışmıyor. Yani "çıkış 0 = yeşil" sözleşmesi derleme tarafında
+geçersiz ve döngü **kırmızıda commit edebilir**.
+
+Pass 2'de gerçekten oldu: bayat `.o` dosyaları yüzünden bağlama (link) hatası
+alan bir koşum `EXIT=0` bildirdi. Yalıtılmış kopyayla iki kez doğrulandı.
+
+Sebebi `( ... ) >> log 2>&1` bloğunun içindeki `exit /b`: blok yönlendirmeli
+olduğu için `exit /b` toptan betiği bitirmiyor, sondaki `exit /b 0`'a düşülüyor.
+(İki dalın neden farklı davrandığı tam çözülmedi — 2 geçiyor, 1 geçmiyor.)
+
+Onarana kadar **çıkış koduna güvenme, log'un içine bak**: `logs/selfdev-build.log`
+sonunda `warning:`, `undefined reference`, `Error <n>` var mı ve `kalan: 0` yazıyor
+mu. (Ararken büyük/küçük harfe dikkat: `HATA` deseni Türkçe test adlarındaki
+"hata" kelimesine de takılıyor.)
+
+İkinci tuzak, aynı kökten: `make DEBUG=1` ile `make` aynı `build/` dizinini
+paylaşıyor ve Makefile bayrak değişimini izlemiyor. Sanitizer koşumundan sonra
+`make clean` yapmadan normal derlersen `_GLIBCXX_DEBUG` bulaşmış `.o`'larla
+bağlama hatası alırsın. Sanitizer'a girip çıkarken daima `make clean`.
+
 ## Pass 0 — kurulum (28 Tem 2026, insan eliyle)
 
 - `tools/rsdev.cpp`: RaidenScript'i gömen host. SPEC 6'daki `sys.*` bağlayıcısını
@@ -62,3 +88,50 @@ Sıradaki turun bakacağı yerler, öncelik sırasıyla:
   dışarıda" diye yaz — ikisi de kabul, kararsız bırakmak değil.
 - `rs_host_fail`: fırlatmadan hata bildirmek isteyen host için. Artık altyapısı
   var (`HostSonuc.hataMi`), geriye C tarafında bir fonksiyon kaldı.
+
+## Pass 2 — metin biriktirme (28 Tem 2026)
+
+**Alan: yorumlayıcı/değer tarafı.** Pass 1 C API sınırındaydı, bu tur bilerek
+başka yere baktı. README'de kalan tek ölçülmüş sorun kapandı; artık üçünün üçü
+de kapalı.
+
+Önce denetimler yazıldı (t20 süre, t21 doğruluk), kırmızıda görüldü — `+=`
+1879 ms ve `s = s + x` 2382 ms, 54 ms'lik `list.push`+`join` tabanına karşı
+(35 ve 44 kat). Düzeltmeden sonra ikisi de ~25 ms, yani tabandan hızlı.
+
+Yapılan: dize değişmezliği *gözlemsel* sayıldı. Üstüne zaten yazılacak yuvadaki
+dizenin kanıtlanmış tek sahibi varsa yerinde büyütülüyor; izin tek bir yerden
+veriliyor (`value.hpp`, `yerindeTampon(s, sahip)` — `use_count()` tutmuyorsa
+`nullptr`). `makeStr` artık const olmayan nesne yaratıyor (const doğmuş bir
+nesneyi değiştirmek tanımsız davranış olurdu); görünen tip değişmedi. İki çağrı
+yeri: `s += x` (sahip 1, yerel/`outer`/örnek alanı) ve `s = s + x` (sahip 2,
+`visit(AssignStmt)` başındaki şekil tanıma). Ayrıntı ve gerekçe WORKLOG'da.
+
+İki tuzak, bir sonraki tur için de geçerli:
+- **Süre testinde boyut seçimi testin parçası.** 24.000 parçada (288 KB) karesel
+  kopyalama L2'ye sığıyor ve ucuz görünüyor; test yeşil geçiyordu. 60.000'de
+  (720 KB) gerçek davranış ortaya çıktı. Eşik mutlak süre değil, aynı koşumdaki
+  `list.push`+`join` tabanına oran — sanitizer'lı koşumda da geçerli kalsın diye.
+- **Kapanış değeri değil değişkeni yakalar.** `fn oku(): return s` yazıp `s`
+  büyütülünce yeni değeri görmesi doğru; buna dayalı bir "bozulmadı" testi
+  yanlış beklentidir.
+
+Sıradaki turun bakacağı yerler, öncelik sırasıyla:
+- **f-string içinde çift tırnaklı dize** — Pass 0'ın bulduğu ayrıştırıcı
+  boşluğu, iki turdur el değmedi: `f{sys.read("a.txt")}` sözdizimi hatası. Ya
+  çalıştır ya SPEC'e "kasıtlı olarak dışarıda" diye yaz. Bu artık en eski açık
+  madde, sıradaki turun ilk işi olmalı.
+- `d["k"] += x` ve `liste[i] += x` hâlâ karesel: oku-değiştir-yaz yolu
+  (`indeksOku`/`indeksYaz`) değeri kopyalayarak taşıyor, büyütülecek yuva yok.
+  Aynı `yerindeTampon` mantığı uygulanabilir ama yuvaya işaretçi almak gerekiyor.
+- `rs_host_fail`: fırlatmadan hata bildirmek isteyen host için. Altyapısı Pass
+  1'den var (`HostSonuc.hataMi`), geriye C tarafında bir fonksiyon kaldı.
+
+**Pass 2 ek notu — `outer` hızlı yoldan muaf.** `outer a = a + x` şeklinde hedef
+`findOuter` ile (bu kapsamı atlayarak), sağdaki `a` ise sıradan `find` ile
+çözülür; parametre gölgelerse iki ayrı yuva olur ve hızlı yol yanlış değeri
+okurdu. Çözümleyici `outer a`yı `a` bu kapsamda tanımlıyken zaten reddediyor
+(`'a' zaten bu kapsamda tanımlı`), yani pratikte aynı yuvaya düşüyorlar — ama bu
+güvence çözümleyicinin kapsam kavramının çalışma zamanı `Environment`'ıyla
+birebir örtüşmesine bağlı. Nadir bir şeklin hızı o bağı kurmaya değmedi;
+`outer` genel yoldan geçiyor ve iki yolun anlaştığı bir denetim var.

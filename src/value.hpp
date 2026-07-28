@@ -174,8 +174,23 @@ private:
 
 // --- yardımcılar ---
 
+// Dize SPEC §2'ye göre değişmez, görünen tip bu yüzden 'const string'. Ama
+// nesne const OLARAK yaratılmıyor: tek sahibi kalan bir dizeyi yerinde
+// büyütebilmek için (bkz. yerindeTampon). Gerçekten const bir nesneyi
+// değiştirmek tanımsız davranıştır — burada değil.
 inline Str makeStr(std::string s) {
-    return std::make_shared<const std::string>(std::move(s));
+    return std::make_shared<std::string>(std::move(s));
+}
+
+// Yerinde büyütme izni. 'sahip', bu dizeyi tutan ve birazdan zaten üstüne
+// yazılacak olan kopyaların sayısı; sayı tutmuyorsa dizeyi görebilecek başka
+// biri var demektir ve nullptr döner (çağıran kopyalar). Metin biriktirmenin
+// karesel olmaması buna bağlı — tek kullanıcısı interp.cpp'deki atama yolu.
+[[nodiscard]] inline std::string* yerindeTampon(const Str& s, long sahip) noexcept {
+    if (!s || s.use_count() != sahip) {
+        return nullptr;
+    }
+    return const_cast<std::string*>(s.get());
 }
 
 // SPEC §2: SADECE nil ve false yanlıştır. 0 ve "" DOĞRUdur.

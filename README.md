@@ -520,8 +520,19 @@ function that *throws* now surfaces in the script as an ordinary `Error`, so
 `try/catch` sees it. A host that wants to signal failure *without* throwing still
 has no dedicated call — `rs_host_fail` remains unbuilt.
 
-**`s = s + x` in a loop is quadratic.** Measured 7.3× slower than `list.push`
-plus `join` at 12,000 pieces. Build a list and join it once.
+**~~`s = s + x` in a loop is quadratic.~~ Fixed (28 Jul 2026).** It was: every
+step copied the whole accumulated text, so *n* pieces cost O(n²). Measured at
+60,000 pieces, `+=` took 1879 ms and `s = s + x` 2382 ms against a 54 ms
+`list.push` plus `join` baseline — 35× and 44×. Both now run in ~25 ms, which
+makes direct accumulation *faster* than building a list and joining it, so the
+old advice here is withdrawn: write the loop the obvious way.
+
+Strings stay immutable (SPEC §2). The interpreter grows one in place only when
+the value being overwritten is provably the sole owner, which no program can
+observe; any alias — `t = s`, a copy in a list, `s += s`, a value passed to a
+function — falls back to copying. Assignment through an index or a map key
+(`d["k"] += x`) still copies, because those go through a read-modify-write path
+that has no slot to grow.
 
 **~~A script returning a string to `rs_call` silently yields 0.~~ Fixed
 (28 Jul 2026).** `out` is still `0` for a string result — `rs_call`'s signature

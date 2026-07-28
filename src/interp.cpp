@@ -1061,7 +1061,70 @@ void Interpreter::visit(const IndexExpr& e) {
 
 void Interpreter::visit(const ExprStmt& s) { son_ = eval(s.expr.get()); }
 
+// Metin biriktirmenin karesel olmaması buna bağlı: 's += x' ve 's = s + x' her
+// adımda tüm metni kopyalarsa n parça O(n²) iş eder (README'de ölçülmüştü).
+// Dize değişmez (SPEC §2), ama yuvadaki dizeyi ondan başka gören yoksa ve yuva
+// zaten bu satırda üstüne yazılacaksa, yerinde büyütmek dilden görünmez.
+// 'sahip' = bilinen kopya sayısı: '+=' yolunda yalnız yuva (1), 's = s + x'
+// yolunda yuva ile elimizdeki yerel kopya (2).
+static bool metneEkle(Value* yuva, const Value& ek, long sahip) {
+    auto* sol = std::get_if<Str>(yuva);
+    if (sol == nullptr) {
+        return false;
+    }
+    const auto* sag = std::get_if<Str>(&ek);
+    if (sag == nullptr) {
+        return false;  // tip hatasını sıradan '+' yolu bildirsin
+    }
+    std::string* tampon = yerindeTampon(*sol, sahip);
+    if (tampon == nullptr) {
+        return false;  // takma ad, listedeki kopya, 's += s' — kopyalanacak
+    }
+    tampon->append(**sag);
+    return true;
+}
+
 void Interpreter::visit(const AssignStmt& s) {
+    // 's = s + <ifade>' hızlı yolu. Şekil tutuyorsa buradan hiç düşülmez, yoksa
+    // hiçbir şey değerlendirilmeden aşağıdaki genel yola devam edilir — 'ifade'
+    // iki kez çalışmasın.
+    //
+    // 'outer' bilerek dışarıda: hedefi findOuter (bu kapsamı ATLAYARAK), sağdaki
+    // adı ise sıradan find çözer; ikisi ayrı yuvaya düşerse hızlı yol yanlış
+    // değeri okur. Çözümleyici 'outer a'yı a bu kapsamda tanımlıyken zaten
+    // reddediyor, yani pratikte aynı yuva — ama bu, çözümleyicinin kapsam
+    // kavramının çalışma zamanı Environment'ıyla birebir örtüşmesine bağlı bir
+    // güvence. 'outer s = s + x' nadir bir şekil; hızını almak o bağı kurmaya
+    // değmez, genel yoldan (doğru ama kopyalayarak) geçiyor.
+    if (s.op == Tok::Assign && !s.outer) {
+        const auto* id0 = dynamic_cast<const Ident*>(s.target.get());
+        const auto* topla = dynamic_cast<const Binary*>(s.value.get());
+        if (id0 != nullptr && topla != nullptr && topla->op == Tok::Plus) {
+            const auto* solAd = dynamic_cast<const Ident*>(topla->left.get());
+            Value* p = solAd != nullptr && solAd->name == id0->name
+                           ? env_->find(id0->name)
+                           : nullptr;
+            if (p != nullptr && std::holds_alternative<Str>(*p)) {
+                // Sıra korunuyor: önce sol (yuvayı oku), sonra sağ. Araya giren
+                // kod yuvayı değiştirmiş olabilir; o yüzden 'sol'u şimdi alıp
+                // sonra yuvanın hâlâ aynı nesneyi tuttuğunu doğruluyoruz.
+                // İşaretçi güvende: unordered_map ekleme eleman adreslerini
+                // taşımaz, kapsam zinciri de bu deyim boyunca yaşıyor.
+                Value sol = *p;
+                const Value sag = eval(topla->right.get());
+                const auto* yuvadaki = std::get_if<Str>(p);
+                const bool ayniNesne =
+                    yuvadaki != nullptr && yuvadaki->get() == std::get<Str>(sol).get();
+                if (ayniNesne && metneEkle(&sol, sag, 2)) {
+                    *p = std::move(sol);
+                    return;
+                }
+                *p = ikili(Tok::Plus, sol, sag, s.span);
+                return;
+            }
+        }
+    }
+
     Value deger = eval(s.value.get());
 
     // Bileşik atama: önce oku, işlemi uygula.
@@ -1078,16 +1141,24 @@ void Interpreter::visit(const AssignStmt& s) {
         }
     };
 
+    // 's += x' hızlı yolu: gerçek bir yuvamız varsa yuva tek sahiptir (1).
+    // Tutmazsa false döner ve birlesik() sıradan kopyayı yapar.
+    const auto yerindeEklendi = [&](Value* p) {
+        return s.op == Tok::PlusEq && metneEkle(p, deger, 1);
+    };
+
     if (const auto* id = dynamic_cast<const Ident*>(s.target.get())) {
         if (s.outer) {
             Value* p = env_->findOuter(id->name);
             if (p == nullptr) hata(s.span, "'outer " + id->name + "' — dış kapsamda yok");
+            if (yerindeEklendi(p)) return;
             *p = s.op == Tok::Assign ? std::move(deger) : birlesik(*p);
             return;
         }
         if (s.op != Tok::Assign) {
             Value* p = env_->find(id->name);
             if (p == nullptr) hata(s.span, "tanımsız ad: '" + id->name + "'");
+            if (yerindeEklendi(p)) return;
             *p = birlesik(*p);
             return;
         }
@@ -1107,6 +1178,7 @@ void Interpreter::visit(const AssignStmt& s) {
             if (s.op != Tok::Assign) {
                 Value* p = (*inst)->find(m->name);
                 if (p == nullptr) hata(s.span, "'" + m->name + "' alanı yok");
+                if (yerindeEklendi(p)) return;
                 *p = birlesik(*p);
                 return;
             }

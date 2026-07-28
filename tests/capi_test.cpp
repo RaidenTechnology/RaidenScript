@@ -9,6 +9,7 @@
 
 #include "capi.h"
 
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <iostream>
@@ -477,6 +478,188 @@ void t19() {
     rs_free(vm);
 }
 
+// 20 — metin biriktirme döngüde karesel olmamalı
+//
+// README'de ölçülmüş açık sorun: 12.000 parçada 'list.push + join'den 7,3 kat
+// yavaş. Süre testi kırılgan olmasın diye makineyi kendi üstünde ölçüyoruz:
+// aynı döngü, aynı parça sayısı, sadece biriktirme yöntemi farklı. Karesel
+// davranışta oran parça sayısıyla büyür (60.000'de onlarca kat), doğrusalda
+// 1 civarında kalır — 8 kat eşiği ikisinin ortasında geniş bir yer. Oran
+// ölçüldüğü için sanitizer'lı koşumda da (her iki taraf birlikte yavaşlar)
+// aynı eşik geçerli.
+long long sureMs(rs_vm* vm, const char* fn, double* out) {
+    const auto t0 = std::chrono::steady_clock::now();
+    const int c = rs_call(vm, fn, nullptr, 0, out);
+    const auto t1 = std::chrono::steady_clock::now();
+    if (c != 0) {
+        *out = -1.0;
+    }
+    return std::chrono::duration_cast<std::chrono::milliseconds>(t1 - t0).count();
+}
+
+void t20() {
+    rs_vm* vm = rs_new();
+    const int e = rs_eval(vm,
+                          // 60.000 parça x 12 harf = 720.000 harflik metin.
+                          // Bilerek L2'yi taşırıyor: küçük metinde karesel
+                          // kopyalama önbellekte kalıp ucuz görünüyor.
+                          "fn listeyle():\n"
+                          "    p = []\n"
+                          "    for i in 0..60000:\n"
+                          "        p.push(\"0123456789ab\")\n"
+                          "    return len(p.join(\"\"))\n"
+                          "fn ekleyerek():\n"
+                          "    s = \"\"\n"
+                          "    for i in 0..60000:\n"
+                          "        s += \"0123456789ab\"\n"
+                          "    return len(s)\n"
+                          "fn toplayarak():\n"
+                          "    s = \"\"\n"
+                          "    for i in 0..60000:\n"
+                          "        s = s + \"0123456789ab\"\n"
+                          "    return len(s)\n",
+                          "t20.rai");
+    bildir(e == 0, "t20 betigi derlendi", rs_last_error(vm));
+
+    double nListe = 0.0, nEkle = 0.0, nTopla = 0.0;
+    const long long msListe = sureMs(vm, "listeyle", &nListe);
+    const long long msEkle = sureMs(vm, "ekleyerek", &nEkle);
+    const long long msTopla = sureMs(vm, "toplayarak", &nTopla);
+
+    bildir(yakin(nListe, 720000.0) && yakin(nEkle, 720000.0) && yakin(nTopla, 720000.0),
+           "uc yontem de ayni uzunlukta metin uretiyor",
+           std::to_string(nListe) + "/" + std::to_string(nEkle) + "/" +
+               std::to_string(nTopla));
+
+    // Eşik ayarlamak isteyen insan için ham ölçüm; testin adı sabit kalsın diye
+    // ayrı satır.
+    std::cout << "  ~     olcum: liste+join " << msListe << "ms, '+=' " << msEkle
+              << "ms, 's = s + x' " << msTopla << "ms\n";
+
+    // Taban 0 ms ölçülebilir; mutlak taban payı bölmeyi ve gürültüyü kapatıyor.
+    const long long tavan = msListe * 3 + 150;
+    bildir(msEkle <= tavan, "'s += x' dogrusal (liste+join tabanina gore)",
+           std::to_string(msEkle) + "ms > " + std::to_string(tavan) +
+               "ms (taban " + std::to_string(msListe) + "ms)");
+    bildir(msTopla <= tavan, "'s = s + x' dogrusal (liste+join tabanina gore)",
+           std::to_string(msTopla) + "ms > " + std::to_string(tavan) +
+               "ms (taban " + std::to_string(msListe) + "ms)");
+    rs_free(vm);
+}
+
+// 21 — yerinde büyütme paylaşılan dizeyi bozmamalı
+//
+// Hızlı yolun tek tehlikesi bu: 't = s' varken 's += x' yaparsak t de değişirse
+// dilin "dize değişmezdir" sözü (SPEC §2) kırılır. Takma adın her biçimi burada.
+void t21() {
+    rs_vm* vm = rs_new();
+    const int e = rs_eval(vm,
+                          "fn takmaAd():\n"
+                          "    s = \"ab\"\n"
+                          "    t = s\n"
+                          "    s += \"cd\"\n"
+                          "    return t\n"
+                          "fn listedeki():\n"
+                          "    s = \"ab\"\n"
+                          "    l = [s]\n"
+                          "    s = s + \"cd\"\n"
+                          "    return l[0]\n"
+                          "fn kendine():\n"
+                          "    s = \"ab\"\n"
+                          "    s += s\n"
+                          "    return s\n"
+                          "fn kendineToplam():\n"
+                          "    s = \"ab\"\n"
+                          "    s = s + s\n"
+                          "    return s\n"
+                          // Parametre yuvası da aynı dizeyi tutar: içeride
+                          // büyütmek çağıranın değişkenini bozmamalı.
+                          "fn buyut(x):\n"
+                          "    x += \"cd\"\n"
+                          "    return x\n"
+                          "fn argumandan():\n"
+                          "    t = buyut(\"ab\")\n"
+                          "    s = \"ab\"\n"
+                          "    u = buyut(s)\n"
+                          "    return s + \"|\" + t + \"|\" + u\n"
+                          // Alan yuvası da hızlı yoldan geçiyor.
+                          "class Kutu:\n"
+                          "    ad: str = \"\"\n"
+                          "    fn init(self):\n"
+                          "        self.ad = \"ab\"\n"
+                          "fn alanda():\n"
+                          "    k = Kutu()\n"
+                          "    eski = k.ad\n"
+                          "    k.ad += \"cd\"\n"
+                          "    return k.ad + \"|\" + eski\n"
+                          // 'outer a = a + x' hızlı yoldan MUAF (hedefi
+                          // findOuter, sağdaki adı find çözer — ayrı yuvaya
+                          // düşebilirler). Muafiyet doğru sonucu bozmamalı:
+                          // 'b' hızlı yolun şekline uymuyor (solda Ident değil
+                          // Binary var), referans o.
+                          "fn outerDene():\n"
+                          "    a = \"dis\"\n"
+                          "    b = \"dis\"\n"
+                          "    fn ic():\n"
+                          "        outer a = a + \"!\"\n"
+                          "        outer b = \"\" + b + \"!\"\n"
+                          "    ic()\n"
+                          "    return a + \"|\" + b\n"
+                          // Tip hatası hızlı yolda yutulmamalı.
+                          "fn tipHatasiTopla():\n"
+                          "    s = \"ab\"\n"
+                          "    s = s + 5\n"
+                          "    return s\n"
+                          "fn tipHatasiEkle():\n"
+                          "    s = \"ab\"\n"
+                          "    s += 5\n"
+                          "    return s\n",
+                          "t21.rai");
+    bildir(e == 0, "t21 betigi derlendi", rs_last_error(vm));
+
+    struct Bekleme {
+        const char* fn;
+        const char* deger;
+        const char* ad;
+    };
+    const Bekleme beklenen[] = {
+        {"takmaAd", "ab", "takma ad 's += x' ile bozulmuyor"},
+        {"listedeki", "ab", "listedeki kopya 's = s + x' ile bozulmuyor"},
+        {"kendine", "abab", "'s += s' kendini ikiler"},
+        {"kendineToplam", "abab", "'s = s + s' kendini ikiler"},
+        {"argumandan", "ab|abcd|abcd", "parametrede buyutmek cagiranin dizesini bozmuyor"},
+        {"alanda", "abcd|ab", "alanda 's += x' calisiyor, kopyayi bozmuyor"},
+    };
+    for (const auto& b : beklenen) {
+        double out = 0.0;
+        const int c = rs_call(vm, b.fn, nullptr, 0, &out);
+        const char* g = rs_result_str(vm);
+        bildir(c == 0 && g != nullptr && std::strcmp(g, b.deger) == 0, b.ad,
+               g != nullptr ? std::string(g) : std::string("<NULL>"));
+    }
+
+    // 'outer' iki yolda da aynı yuvayı görmeli. Değerin kendisini değil, iki
+    // yolun ANLAŞMASINI sınıyoruz — kapsam kuralı ne derse desin.
+    {
+        double out = 0.0;
+        const int c = rs_call(vm, "outerDene", nullptr, 0, &out);
+        const std::string g = rs_result_str(vm) != nullptr ? rs_result_str(vm) : "<NULL>";
+        const std::size_t k = g.find('|');
+        bildir(c == 0 && k != std::string::npos && g.substr(0, k) == g.substr(k + 1),
+               "'outer a = a + x' genel yolla ayni sonucu veriyor", g);
+    }
+
+    // Hızlı yol tip hatasını yutmamalı: metne sayı eklenemez (SPEC §2).
+    for (const char* fn : {"tipHatasiTopla", "tipHatasiEkle"}) {
+        double out = 0.0;
+        const int c = rs_call(vm, fn, nullptr, 0, &out);
+        const std::string h = rs_last_error(vm);
+        bildir(c != 0 && h.find("metin") != std::string::npos,
+               std::string("'") + fn + "' hala tip hatasi veriyor", h);
+    }
+    rs_free(vm);
+}
+
 }  // namespace
 
 int main() {
@@ -500,6 +683,8 @@ int main() {
     t17();
     t18();
     t19();
+    t20();
+    t21();
     std::cout << "\ngecen: " << gecen << "  kalan: " << kalan << '\n';
     return kalan == 0 ? 0 : 1;
 }

@@ -950,3 +950,55 @@ aynı zamanda doğru kullanımın örneği olsun.
 Anahtar kelime eklenmedi (29/30 duruyor), mevcut C API imzalarına dokunulmadı.
 Kalan sınırlar: `string +=` karesel; fırlatmadan hata bildirmek isteyen host için
 `rs_host_fail` hâlâ yok.
+
+## 28 Temmuz 2026 — Metin biriktirme artık doğrusal (selfdev turu 2)
+
+README'de kalan tek ölçülmüş sorun kapandı: `s += x` ve `s = s + x` döngüde
+karesel değil.
+
+**Sorun.** `ikili()` içindeki `Str` birleştirmesi her adımda `**sa + **sb` ile
+birikmiş metnin tamamını yeni bir tampona kopyalıyordu. *n* parça O(n²) iş
+demek. 60.000 parçada ölçüm: `+=` 1879 ms, `s = s + x` 2382 ms, `list.push` +
+`join` tabanı 54 ms — 35 ve 44 kat.
+
+**Çözüm.** Dize SPEC §2'ye göre değişmez, ve öyle kaldı: değişmezlik
+*gözlemsel* bir söz. Üstüne zaten yazılacak olan yuvadaki dizenin başka sahibi
+yoksa, onu yerinde büyütmek hiçbir programın göremeyeceği bir iş. `value.hpp`'de
+`yerindeTampon(s, sahip)` bu izni tek bir yerde veriyor: `use_count()` beklenen
+sayıyı tutmuyorsa `nullptr` döner ve çağıran kopyalar. `makeStr` artık
+`make_shared<const string>` değil `make_shared<string>` çağırıyor — gerçekten
+const yaratılmış bir nesneyi değiştirmek tanımsız davranış olurdu, bu yüzden
+nesne const doğmuyor; görünen tip (`shared_ptr<const string>`) aynı kaldı.
+
+İki çağrı yeri, iki farklı sahip sayısı:
+- `s += x` — yuvanın kendisi tek sahip (1). `visit(AssignStmt)` içindeki
+  `yerindeEklendi` lambda'sı; yerel, `outer` ve örnek alanı yollarında.
+- `s = s + x` — yuva ile elimizdeki yerel kopya (2). Bunun için `visit`'in
+  başına bir şekil tanıma eklendi. Şekil tutmazsa hiçbir şey değerlendirilmeden
+  genel yola düşülüyor, yoksa sağ taraf iki kez çalışırdı. Değerlendirme sırası
+  korunuyor (önce sol yuva okunur, sonra sağ ifade), ve sağ taraf araya girip
+  yuvayı değiştirmiş olabilir diye yerinde büyütmeden önce yuvanın hâlâ aynı
+  nesneyi tuttuğu doğrulanıyor.
+
+**Sonuç.** İkisi de ~25 ms. Metni doğrudan biriktirmek artık liste kurup
+birleştirmekten *hızlı*, yani README'nin "listeye topla, bir kez join et"
+öğüdü geri çekildi.
+
+**Yöntem notu.** Denetimler önce yazıldı. İlk hâlleri iki şey öğretti. (1) Eşik
+`8 × taban` idi ve 24.000 parçada `s = s + x` testi yeşil geçti: 288 KB metin
+L2'ye sığıyor, karesel kopyalama önbellekte ucuz görünüyor. Parça sayısı
+60.000'e çıkarılınca (720 KB) ikisi de kırmızı oldu — ölçüm boyutu seçmek testin
+bir parçası. (2) Kapanış testim yanlış beklentiyle kırmızı kaldı: `fn oku()`
+değeri değil *değişkeni* yakalar, yani `s += "cd"` sonrası "abcd" görmesi doğru.
+Dilin hatası değil, benim testimin hatası — yerine parametre yuvasını sınayan
+bir denetim yazdım (`buyut(s)` çağıranın dizesini bozmamalı).
+
+Takma adın her biçimi ayrı ayrı denetleniyor: `t = s`, listedeki kopya, `s += s`,
+`s = s + s`, fonksiyon parametresi, örnek alanı. Tip hatası da: `s = s + 5` ve
+`s += 5` hâlâ hata veriyor, hızlı yol onları yutmuyor. 39 denetim yeşil, temiz
+`make` sıfır uyarı, `make DEBUG=1 test` (sanitizer) yeşil.
+
+Anahtar kelime eklenmedi (29/30 duruyor), C API imzalarına dokunulmadı.
+Kalan sınırlar: `d["k"] += x` (indeks/harita yolu) hâlâ kopyalıyor — oku-değiştir-
+yaz yolunda büyütülecek bir yuva yok; `rs_host_fail` hâlâ yok; f-string
+interpolasyonu içinde çift tırnaklı dize hâlâ ayrıştırılamıyor.

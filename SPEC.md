@@ -76,6 +76,15 @@ Bu tablo dilin karakterini belirler. Her satırın bir gerekçesi var; gerekçe 
 | Yorum | `#` satır sonuna kadar | Python |
 | Dosya uzantısı | `.rai` | "Rai"den + 雷 kökü. Çakışan canlı format yok. `.rs`/`.rds`/`.rsc`/`.ra` alınamaz — yukarıdaki nota bak |
 
+**Dize değişmezliği gözlemsel bir sözdür.** Hiçbir program bir dizeyi başkasının
+gözünde değiştiremez — dilin kuralı bu, ve bu kural kırılmadı. Yorumlayıcı ise
+üstüne zaten yazılacak olan yuvadaki dizeyi, kanıtlanmış tek sahibi olduğunda
+yerinde büyütür; `s += x` ve `s = s + x` döngüde karesel olmasın diye. Takma adın
+her biçimi — `t = s`, listedeki kopya, `s += s`, fonksiyona geçen değer —
+kopyalamaya döner. Bu bir dil kuralı değil, uygulama ayrıntısı; ama `Str`'ye elle
+yazan yeni bir kod yolu açan herkesin uyması gereken değişmez şu: **sahip sayısı
+beklenenden fazlaysa dizeye dokunulmaz** (`value.hpp`, `yerindeTampon`).
+
 ---
 
 ## 3. Sözdizimi turu
