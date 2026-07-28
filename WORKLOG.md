@@ -1002,3 +1002,53 @@ Anahtar kelime eklenmedi (29/30 duruyor), C API imzalarına dokunulmadı.
 Kalan sınırlar: `d["k"] += x` (indeks/harita yolu) hâlâ kopyalıyor — oku-değiştir-
 yaz yolunda büyütülecek bir yuva yok; `rs_host_fail` hâlâ yok; f-string
 interpolasyonu içinde çift tırnaklı dize hâlâ ayrıştırılamıyor.
+
+## 28 Temmuz 2026 — f-string'de tırnaklı dize: yazılı olan kural uygulandı (selfdev turu 3)
+
+Pass 0'ın bulduğu, iki turdur elde kalan ayrıştırıcı boşluğu kapandı:
+`f"kredi: {oyuncu["kredi"]}"` artık çalışıyor.
+
+**Karar önce, kod sonra.** Brief bu maddede iki seçenek bırakıyordu: ya çalıştır,
+ya SPEC'e "kasıtlı olarak dışarıda" diye yaz. Seçenek yoktu aslında — SPEC §9
+lexer kuralı 3 bu satırı *birebir örnek olarak* geçerli ilan ediyor, karar
+tablosunun 6. satırı da ("f-string içinde tırnak çakışması → iç tırnak serbest")
+aynı şeyi söylüyor. Yani bu kasıtlı bir boşluk değil, **yazılmış ama
+uygulanmamış bir kuraldı**; "dışarıda" diye yazmak spec'i koda uydurmak olurdu.
+
+**Sorun.** Parser gövdeyi zaten doğru çözüyordu — `fstring()` içinde derinlik ve
+tırnak sayan bir tarayıcı vardı. Gövdeyi erken kesen yer lexer'dı: `scanString`
+ilk eşleşen tırnakta metni kapatıyor, süslü parantez derinliğine hiç bakmıyordu.
+Yani `f"kredi: {oyuncu["kredi"]}"` lexer'dan `kredi: {oyuncu[` olarak çıkıyor,
+geri kalanı çöp token'lara dönüyordu. Üç tırnaklı hâl tesadüfen çalışıyordu: tek
+bir `"` üçlü kapanış şartına uymadığı için gövdede kalıyordu.
+
+**Çözüm.** `scanString` f-string'de `{...}` derinliği sayıyor. Derinlik sıfırken
+tırnak metni kapatır (eski davranış aynen duruyor); derinlik varken tırnak bir iç
+dize açar, o dizede süslü parantez sayılmaz ve kaçış bir sonraki karakteri yutar.
+Düz metin bölgesinde `{{`/`}}` ham korunuyor — kaçışı parser çözüyor, lexer
+sadece bunların interpolasyon açmadığını bilmek zorunda.
+
+Parser'daki iki tırnak tarayıcısına da aynı kaçış kuralı eklendi. Bu şart:
+lexer gövdeyi nerede kestiyse parser de orada bitirmeli, yoksa `"a\"b"` iki
+tarafta farklı yerde biter ve gövde sessizce yanlış bölünür.
+
+**İnce nokta.** Satır sonu kontrolü döngünün başına alındı. Aksi halde
+interpolasyonun içindeyken satır sonu yutulur ve tek satırlık bir f-string
+gövdesi EOF'a kadar kaçardı — kırık girdi askıda kalırdı. Şimdi `f"{a"` gibi
+bozuk girdiler düzgün "kapanmamış metin" tanısı veriyor.
+
+Beklemediğim kazanç: f-string içinde f-string de çalışıyor
+(`f"[{f"iç {d["a"]}"}]"`). İç dizeler sırayla açılıp kapandığı için sayaç doğru
+yerde bitiriyor. İnce bir denge, denetime bağlandı.
+
+**Yöntem.** Denetim (t22) önce yazıldı, kırmızıda görüldü — dört vaka
+"f-string içinde kapanmamış '{'" veriyordu, betik hiç derlenmiyordu. Sekiz
+denetim: SPEC örneği, çağrı argümanı, iç dizede süslü parantez, kaçışlı tırnak,
+f-string içinde f-string, ve üç gerileme koruması (tek tırnak, `{{`/`}}`, üç
+tırnak). 49 denetim yeşil, temiz `make` sıfır uyarı, `make DEBUG=1 test`
+(sanitizer) yeşil.
+
+Anahtar kelime eklenmedi (29/30 duruyor), C API imzalarına dokunulmadı.
+Kalan sınırlar: tek tırnaklı f-string interpolasyonun içinde bile satırında
+kapanmak zorunda (uzun ifade için `f"""..."""`); `d["k"] += x` hâlâ kopyalıyor;
+`rs_host_fail` hâlâ yok.

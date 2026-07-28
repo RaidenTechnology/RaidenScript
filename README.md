@@ -541,6 +541,19 @@ next to it with `rs_result_str(vm)`, which returns `NULL` when the last call
 returned something other than a string. Each `rs_call` rebuilds the channel, so
 there is no stale text to misread.
 
+**~~A quoted string inside an f-string interpolation is a syntax error.~~ Fixed
+(28 Jul 2026).** `f"credit: {player["credit"]}"` did not parse, even though
+SPEC §9 rule 3 has declared it valid since day one — the rule was written but
+never implemented. The parser was already right; the lexer was cutting the body
+at the first quote it saw, without counting `{...}` depth. It now counts: at
+depth zero a quote closes the f-string, inside an interpolation a quote opens an
+*inner* string, where braces do not count (`f"{d["}"]}"` works) and a backslash
+escapes the next character (`f"{g("a\"b")}"` works). Nesting an f-string inside
+an f-string works too. Triple-quoted f-strings were accidentally already fine.
+
+The one edge that remains: a single-quoted f-string must still close on its own
+line, even mid-interpolation — break a long expression up, or use `f"""..."""`.
+
 **Host numbers are doubles.** `items[u]` with `u = 0.0` is an error; call
 `int(...)` at every event entry point.
 

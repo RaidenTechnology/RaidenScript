@@ -127,6 +127,61 @@ Sıradaki turun bakacağı yerler, öncelik sırasıyla:
 - `rs_host_fail`: fırlatmadan hata bildirmek isteyen host için. Altyapısı Pass
   1'den var (`HostSonuc.hataMi`), geriye C tarafında bir fonksiyon kaldı.
 
+## Pass 3 — f-string'de tırnaklı dize (28 Tem 2026)
+
+**Alan: lexer/parser (sözcüksel katman).** Pass 1 C API sınırı, Pass 2
+yorumlayıcı/değer tarafıydı; bu tur bilerek üçüncü bir yere baktı. Pass 0'ın
+bulduğu, iki turdur elde kalan en eski açık madde kapandı.
+
+`f"kredi: {oyuncu["kredi"]}"` artık çalışıyor.
+
+**Karar: "SPEC'e kasıtlı olarak dışarıda yaz" seçeneği geçersizdi.** Brief iki
+şık bırakıyordu ama SPEC §9 lexer kuralı 3 tam da bu satırı geçerli örnek olarak
+gösteriyor, karar tablosu 6. satır da aynısını söylüyor. Yazılmış ama
+uygulanmamış bir kuraldı; "dışarıda" demek spec'i koda uydurmak olurdu.
+
+**Kusur lexer'daydı, parser zaten doğruydu.** `parser.cpp/fstring()` gövdeyi
+derinlik + tırnak sayarak çözüyor. `lexer.cpp/scanString` ise ilk eşleşen
+tırnakta metni kapatıp süslü parantez derinliğine bakmıyordu. Aynı hatayı bir
+sonraki tur için özetlersek: **bir kural iki yerde ayrı ayrı uygulanıyorsa,
+birinin doğru olması diğerini kurtarmıyor.**
+
+Yapılan (ayrıntı WORKLOG'da):
+- `scanString`: f-string'de `{...}` derinliği sayılıyor; derinlik varken tırnak
+  iç dize açıyor, iç dizede süslü parantez sayılmıyor ve kaçış bir sonrakini
+  yutuyor. `{{`/`}}` düz metin bölgesinde ham korunuyor.
+- `fstring()`: iki tırnak tarayıcısına da aynı kaçış kuralı eklendi — iki taraf
+  iç dizeyi aynı yerde bitirmezse gövde sessizce yanlış bölünür.
+- Satır sonu kontrolü döngünün başına alındı (aşağıdaki tuzağa bak).
+
+t22, sekiz denetim. 49 yeşil, temiz `make` sıfır uyarı, sanitizer yeşil.
+
+**Üç tuzak, bir sonraki tur için de geçerli:**
+- **Sözcüksel katmanda "kaçarsa EOF'a kadar kaçar".** Derinlik sayan bir
+  duruma girdiğinde satır sonu kontrolünü öne almazsan, bozuk girdi tanı
+  vermek yerine dosyanın sonuna kadar yutuluyor. Bozuk girdiyi de dene:
+  `f"{a"`, `f"{g("x")`, `f"abc`.
+- **Tesadüfen çalışan hâl gerileme koruması ister.** Üç tırnaklı f-string bu
+  hatadan etkilenmiyordu (tek `"` üçlü kapanışa uymuyor). Düzeltirken kolayca
+  bozulabilirdi; teste bağlandı. `{{`/`}}` ve tek tırnak için de aynısı.
+- **Log'daki `HATA` deseni yanıltıyor** (Pass 0'ın notunu tekrarlıyorum, yine
+  yakaladı): Türkçe test adlarındaki "hata" kelimesi `ok` satırlarına da
+  takılıyor. Gerçek başarısızlık için satır başına demirle (`^\s*HATA`) ya da
+  doğrudan `kalan: 0`'a bak.
+
+Sıradaki turun bakacağı yerler, öncelik sırasıyla:
+- **`d["k"] += x` ve `liste[i] += x` hâlâ karesel.** Pass 2'den devredildi ve
+  artık en eski açık madde bu. Oku-değiştir-yaz yolu (`indeksOku`/`indeksYaz`)
+  değeri kopyalayarak taşıyor; `yerindeTampon` mantığı uygulanabilir ama yuvaya
+  işaretçi almak gerekiyor. Ölçüm şekli hazır: t20'nin `list.push`+`join`
+  tabanına oran yöntemi aynen kullanılabilir.
+- `rs_host_fail`: fırlatmadan hata bildirmek isteyen host için. Altyapısı Pass
+  1'den var (`HostSonuc.hataMi`), geriye C tarafında bir fonksiyon kaldı. Üç
+  turdur listede — küçük iş, biri alsın.
+- Tek tırnaklı f-string interpolasyonun içinde bile satırında kapanmak zorunda.
+  Bilinçli sınır (SPEC'e yazıldı), ama uzun ifadeler için `f"""..."""` gerekiyor;
+  birileri buna takılırsa çok satırlı interpolasyon ayrı bir tur olabilir.
+
 **Pass 2 ek notu — `outer` hızlı yoldan muaf.** `outer a = a + x` şeklinde hedef
 `findOuter` ile (bu kapsamı atlayarak), sağdaki `a` ise sıradan `find` ile
 çözülür; parametre gölgelerse iki ayrı yuva olur ve hızlı yol yanlış değeri

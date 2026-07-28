@@ -695,7 +695,13 @@ void t22() {
                           "    return f\"\"\"x{d[\"a\"]}y\"\"\"\n"
                           // İç dizede kaçışlı tırnak: gövde ham taşınır, alt-lexer çözer.
                           "fn kacisliTirnak():\n"
-                          "    return f\"{yankila(\"a\\\"b\")}\"\n",
+                          "    return f\"{yankila(\"a\\\"b\")}\"\n"
+                          // f-string içinde f-string: tırnaklar sırayla açılıp
+                          // kapandığı için sayaç doğru yerde bitiriyor. İnce vaka,
+                          // kilitli dursun.
+                          "fn icIce():\n"
+                          "    d = {\"a\": \"x\"}\n"
+                          "    return f\"[{f\"ic {d[\"a\"]}\"}]\"\n",
                           "t22.rai");
     bildir(e == 0, "t22 betigi derlendi", rs_last_error(vm));
 
@@ -712,6 +718,7 @@ void t22() {
         {"susluKacis", "{x}", "'{{' / '}}' kacislari bozulmadi"},
         {"ucluTirnak", "xby", "uc tirnakli f-string icinde cift tirnak"},
         {"kacisliTirnak", "a\"b", "ic dizede kacisli tirnak"},
+        {"icIce", "[ic x]", "f-string icinde f-string"},
     };
     for (const auto& b : beklenen) {
         double out = 0.0;

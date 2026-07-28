@@ -530,6 +530,15 @@ Lexer `INDENT` / `DEDENT` / `NEWLINE` token'ları üretir (Python modeli), ama �
 3. **f-string'in `{...}` bölümü alt-lexer'la yeniden taranır.** İçeride tam bir ifade
    vardır ve dış string'in tırnağı iç ifadeyi bağlamaz:
    `f"kredi: {oyuncu["kredi"]}"` geçerlidir.
+   > Gövdenin nerede bittiğini bulmak için lexer `{...}` derinliğini sayar.
+   > Derinlik sıfırken tırnak f-string'i kapatır; derinlik varken tırnak bir **iç
+   > dize** açar ve o dizenin içinde süslü parantez sayılmaz (`f"{d["}"]}"`
+   > geçerli), kaçış bir sonraki karakteri yutar (`f"{g("a\"b")}"` geçerli).
+   > İç dizeler sırayla açılıp kapandığı için f-string içinde f-string de
+   > çalışır: `f"[{f"iç {d["a"]}"}]"`. Tek satırlık f-string, interpolasyonun
+   > içinde bile satır sonunda kapanmak zorundadır.
+   > (28 Tem 2026'ya kadar lexer derinliğe bakmayıp ilk tırnakta gövdeyi
+   > kesiyordu; kural yazılıydı ama uygulanmıyordu.)
 
 4. **`=>` sonrası `{` HER ZAMAN bloktur, map değil.** `{` hem map literal'i hem
    `brace_block` başlatabildiği için gerçek bir belirsizlik var. JavaScript'in ok
