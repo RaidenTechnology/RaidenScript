@@ -134,6 +134,21 @@ $(CAPI_TEST): tests/capi_test.cpp $(LIB)
 	$(CXX) $(CXXFLAGS) -I$(SRC_DIR) tests/capi_test.cpp $(LIB) -o $@ $(LDFLAGS)
 	@echo "--> $@"
 
+# --- rsdev: kendi kendini geliştirme döngüsünün host'u ---
+#
+# Dilin CLI'sinde dosya/süreç yok (tek modül std.math). Bu host SPEC 6'daki
+# 'sys.*' bağlayıcısını açar, döngünün kararlarını tools/selfdev.rai verir.
+RSDEV := $(BUILD_DIR)/rsdev
+
+.PHONY: rsdev
+
+rsdev: $(RSDEV)
+
+$(RSDEV): tools/rsdev.cpp $(LIB)
+	@mkdir -p $(BUILD_DIR)
+	$(CXX) $(CXXFLAGS) -I$(SRC_DIR) tools/rsdev.cpp $(LIB) -o $@ $(LDFLAGS)
+	@echo "--> $@"
+
 run: $(TARGET)
 	@./$(TARGET) run $(FILE)
 

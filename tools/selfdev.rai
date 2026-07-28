@@ -1,0 +1,117 @@
+# selfdev.rai — RaidenScript'in kendi kendini geliştirme döngüsü.
+#
+# Beyin burada, el tools/rsdev.cpp'de: dilin CLI'sinde dosya/süreç yok, o yüzden
+# rsdev host'u SPEC 6'daki sys.* bağlayıcısını açıyor ve kararları bu betiğe
+# bırakıyor. Yani derleyip test eden, kırılınca geri saran, kotayı görünce duran
+# taraf RaidenScript'in kendisi.
+#
+# Çalıştırma:  build\rsdev.exe tools/selfdev.rai
+# Durdurma  :  .selfdev\STOP adında bir dosya oluştur (tur arasında görülür).
+# Prova     :  .selfdev\DRY dosyası varsa Claude çağrılmaz, sadece boru hattı döner.
+
+include sys
+
+fn simdikiSHA():
+    sys.run("git rev-parse HEAD > .selfdev\\head.txt 2>&1")
+    return sys.readTrim(".selfdev\\head.txt")
+
+# Ana dal kutsal: döngü yalnızca selfdev dalında çalışır, hiçbir yere push etmez.
+fn dalaGec():
+    kod = sys.run("git rev-parse --verify selfdev > .selfdev\\dal.txt 2>&1")
+    if kod == 0:
+        return sys.run("git checkout selfdev >> logs\\selfdev.log 2>&1")
+    return sys.run("git checkout -b selfdev >> logs\\selfdev.log 2>&1")
+
+fn temizMi():
+    sys.run("git status --porcelain > .selfdev\\st.txt 2>&1")
+    return len(sys.readTrim(".selfdev\\st.txt")) == 0
+
+# Tek yeşil tanımı: derleme uyarısız geçecek VE C API testleri tam çıkacak.
+fn yesilMi():
+    return sys.run("tools\\selfdev-build.cmd") == 0
+
+# Kota bittiğinde döngü durur — ücretli API'ye kaymasın diye yükseltme yok.
+fn limitVar():
+    yol = "logs\\selfdev-claude.log"
+    if sys.grepTail(yol, "usage limit") > 0:
+        return 1
+    if sys.grepTail(yol, "rate limit") > 0:
+        return 1
+    if sys.grepTail(yol, "limit reached") > 0:
+        return 1
+    if sys.grepTail(yol, "out of quota") > 0:
+        return 1
+    return 0
+
+fn turCalistir(model):
+    if sys.exists(".selfdev\\DRY") > 0:
+        sys.log("DRY: claude cagrisi atlandi")
+        return 0
+    return sys.run(f"tools\\selfdev-pass.cmd {model}")
+
+fn main():
+    sys.run("if not exist .selfdev mkdir .selfdev")
+    sys.run("if not exist logs mkdir logs")
+
+    model = "claude-opus-5"     # tur başına en yüksek karar kalitesi (--effort max)
+    maxTur = 4                  # ilk gerçek koşu: kotayı görmeden geniş açma
+    sureSiniri = 10800          # 3 saat
+    baslangic = sys.now()
+
+    sys.log("=== selfdev basladi ===")
+    dalaGec()
+
+    if not yesilMi():
+        sys.log("baslangic KIRMIZI — kirik bir agacta dongu baslatilmaz, cikiliyor")
+        return 1
+    sys.log("baslangic yesil")
+
+    tur = 0
+    ardisikHata = 0
+
+    while tur < maxTur:
+        if sys.exists(".selfdev\\STOP") > 0:
+            sys.log("STOP dosyasi bulundu — dongu bitiyor")
+            break
+
+        gecen = sys.now() - baslangic
+        if gecen > sureSiniri:
+            sys.log("sure siniri doldu — dongu bitiyor")
+            break
+
+        tur = tur + 1
+        sys.write(".selfdev\\pass.txt", f"selfdev pass {tur} (t+{gecen}s)")
+        oncekiSHA = simdikiSHA()
+        sys.log(f"pass {tur}: basliyor, baz commit {oncekiSHA}")
+
+        kod = turCalistir(model)
+
+        if limitVar() > 0:
+            sys.log("kota/limit sinyali yakalandi — dongu duruyor")
+            break
+
+        if kod != 0:
+            sys.log(f"pass {tur}: claude sifirdan farkli dondu (exit {kod})")
+
+        if yesilMi():
+            if not temizMi():
+                sys.run("git add -A >> logs\\selfdev.log 2>&1")
+                sys.run("git commit -m selfdev-pass-artiklari >> logs\\selfdev.log 2>&1")
+            sys.run(f"git rev-list --count {oncekiSHA}..HEAD > .selfdev\\n.txt 2>&1")
+            adet = sys.readTrim(".selfdev\\n.txt")
+            sys.log(f"pass {tur}: YESIL, bu turda {adet} commit")
+            ardisikHata = 0
+        else:
+            ardisikHata = ardisikHata + 1
+            sys.log(f"pass {tur}: KIRMIZI — {oncekiSHA} noktasina geri sariliyor")
+            sys.run(f"git reset --hard {oncekiSHA} >> logs\\selfdev.log 2>&1")
+            if ardisikHata >= 2:
+                sys.log("ust uste iki kirmizi tur — dongu duruyor")
+                break
+
+        sys.sleep(3)
+
+    sonSHA = simdikiSHA()
+    toplam = sys.now() - baslangic
+    sys.log(f"=== selfdev bitti: {tur} tur, {toplam}s, son commit {sonSHA} ===")
+    return 0

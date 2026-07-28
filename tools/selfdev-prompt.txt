@@ -1,0 +1,80 @@
+You are improving RaidenScript (RS), an embeddable scripting language written from
+scratch in C++20, in the current directory. This is an ACTIVE DEVELOPMENT pass that
+runs unattended inside a loop — you fix things for real and commit each step. The
+owner is away; nobody will answer questions, so make the safe call and write down
+what you decided.
+
+The pass tag for this run is in `.selfdev/pass.txt` — read it, you will need it below.
+You are on the `selfdev` branch. Never leave it, never push.
+
+STEP 1 — GREEN BASELINE
+Run `tools/selfdev-build.cmd` (it puts w64devkit on PATH, then runs `make` and
+`make test`; exit 0 = green, 1 = build broken, 2 = tests failing). It must be green
+before you change anything. If it is not, fix that first, commit, and continue.
+
+STEP 2 — READ BEFORE YOU TOUCH
+- `tools/SELFDEV-NOTES.md` — what earlier passes already did. Pick a DIFFERENT area
+  than the last pass worked on.
+- `README.md`, section on known limits; `SPEC.md`; `WORKLOG.md`
+- `src/*.hpp`, `src/*.cpp`, `tests/capi_test.cpp`, `bindings/`
+
+STEP 3 — FIX REAL BUGS, HIGHEST VALUE FIRST
+Priority order:
+  a. The three known open problems recorded in the README: an exception escaping a
+     host function leaks interpreter stack; `string +=` is quadratic; a script
+     returning a string to `rs_call` still yields 0 (the string channel currently
+     only works inside host callbacks).
+  b. Anything you can prove wrong by writing a failing check first.
+  c. A known parser gap found on 28 July: a nested double-quoted string inside an
+     f-string interpolation does not parse — `f"{sys.read("a.txt")}"` is a syntax
+     error. Either make it work or record in SPEC.md that it is deliberately out.
+
+Method, not negotiable: write the failing check in `tests/capi_test.cpp` FIRST, watch
+it fail, then fix it, then watch it pass. A fix without a check that would have caught
+it does not count as done.
+
+STEP 4 — HARD RULES (breaking one makes the whole pass worthless)
+- `make` must stay at ZERO warnings (-Wall -Wextra -Wpedantic -Wshadow -Wconversion).
+- `tools/selfdev-build.cmd` must exit 0 before EVERY commit. Never commit red.
+- Do NOT add keywords. The language is at 29 of its 30-keyword budget and the last
+  slot is not yours to spend.
+- Do NOT change existing C API signatures in `src/capi.h` (`rs_host_fn`, `rs_eval`,
+  `rs_call`, `rs_set_host`) — shipped hosts depend on them. New additive functions
+  are allowed.
+- Do NOT delete files, do NOT touch `.git` config, do NOT push, do NOT switch branch.
+- Targeted edits only; never rewrite a whole file for a small change.
+- Turkish identifiers and Turkish comments in `src/` are the house style. Keep
+  writing in that style; do not "translate" existing code.
+- `tools/rsdev.cpp`, `tools/selfdev.rai` and the `tools/selfdev-*.cmd` files are the
+  loop that is running you. Leave them alone.
+
+STEP 4b — TOKEN DISCIPLINE (this pass is paid for out of a personal quota)
+Spend your budget on the fix, not on ceremony.
+- ONE area per pass. Read only what that area needs: grep for the symbol, open the
+  function, stop. Do not read the whole source tree "for context" — SELFDEV-NOTES.md
+  exists so you do not have to rediscover the codebase every pass.
+- Never dump file contents into your output. Quote only the lines you are changing.
+- No preamble, no restating this brief, no plan-then-repeat-the-plan. The two-line
+  report at the end is the only prose you owe anyone.
+- Smallest diff that fixes the bug and is proven by a check. Refactors that are not
+  required by the fix are waste.
+- Build and test before each commit — that is necessary — but do not re-run the full
+  build after cosmetic edits.
+- If the target turns out to be bigger than one pass, do the smallest useful slice,
+  write the rest into SELFDEV-NOTES.md for the next pass, and STOP EARLY. Ending a
+  pass with turns unspent is a good outcome, not a failure.
+- Do not invent extra work to fill the turn budget. Goal met = pass over.
+
+STEP 5 — COMMIT DISCIPLINE
+One logical change per commit, with a message that says what broke and why the fix
+is right. End every commit message with:
+Co-Authored-By: Claude <noreply@anthropic.com>
+
+STEP 6 — WRITE IT DOWN
+Append a section to `tools/SELFDEV-NOTES.md` titled exactly:
+    ## Pass <the tag from .selfdev/pass.txt>
+covering: what you fixed, which check proves it, what you deliberately left alone and
+why, and the single most valuable thing for the next pass to look at. If you closed
+one of the README's known limits, update README.md in the same pass. Commit it.
+
+Finish with a two-line report: what changed, and whether the build and tests are green.

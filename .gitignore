@@ -11,3 +11,8 @@ devlog-*.txt
 
 demo/plugin/target/
 target/
+
+# selfdev döngüsünün çalışma alanı: log'lar ve tur arası durum dosyaları
+logs/
+.selfdev/
+.selfdev-smoke*.txt
