@@ -25,3 +25,40 @@ içinde, dosya/süreç köprüsü `tools/rsdev.cpp`'de.
 Sıradaki turun bakacağı ilk yer: README'deki üç açık sorun (host fonksiyonundan
 kaçan istisnanın yığın sızdırması, `string +=` karesel davranışı, `rs_call`'ın
 dize dönüşünde 0 vermesi).
+
+## Pass 1 — gömme sınırı (28 Tem 2026)
+
+**Alan: C API host sınırı.** README'deki üç açık sorundan ikisi kapandı; üçüncüsü
+(`string +=` karesel) bilerek elde kalmadı — o yorumlayıcı/değer tarafı, ayrı bir
+tur hak ediyor.
+
+Önce dört denetim `tests/capi_test.cpp`'ye yazıldı (t18, t19), kırmızıda görüldü,
+sonra düzeltildi. Kırmızı kanıt: `istisna rs_call'dan kacti` ve `<NULL>`.
+
+1. **Kaçan host istisnası.** `rs_host_fn` `extern "C"`; oradan çıkan bir C++
+   istisnası yorumlayıcının karelerinden geçip `rs_call`'ın dışına ulaşıyordu.
+   Yıkıcıların çalışmadığı host'larda (tarayıcıda JS istisnası) `derinlik_` her
+   kaçışta bir kare sızdırıyordu. İstisna artık **doğduğu yerde** yakalanıyor
+   (`capi.cpp`, `cb(...)` çağrısının etrafında), `HostSonuc.hataMi` ile taşınıyor
+   ve `interp.cpp` tek bir yerde onu sıradan bir `Error`'a çeviriyor. Yan kazanç:
+   host hatası betikte `catch` ile yakalanabiliyor.
+2. **Ölü `Diagnostics` (yeni bulundu).** `rs_call` çağrı başına yığında bir
+   `Diagnostics` açıp elle geri takıyordu; istisna yolunda o satır atlanıyor ve
+   yorumlayıcı yok olmuş nesneyi göstermeye devam ediyordu. RAII (`TaniKapsami`).
+3. **`rs_call`'ın dize dönüşü.** Yeni ve ek fonksiyon `rs_result_str(vm)`.
+   `rs_call` imzası değişmedi, `out` dize dönen çağrıda hâlâ 0. Kanal her
+   `rs_call`'da sıfırlanıyor (bayat metin okunmasın).
+
+Doğrulama: `tools/selfdev-build.cmd` yeşil (26 denetim), temiz `make` sıfır uyarı,
+`make DEBUG=1 test` (sanitizer) de yeşil. Anahtar kelime eklenmedi, 29/30 duruyor.
+
+Sıradaki turun bakacağı yerler, öncelik sırasıyla:
+- **`string +=` karesel** — README'de kalan tek ölçülmüş sorun. Muhtemelen
+  `interp.cpp` `ikili()` içindeki `Str` birleştirmesi her seferinde yeni bir
+  `shared_ptr<const string>` üretiyor; SPEC §2 dizeyi değişmez ilan ettiği için
+  çözüm kopyayı silmek değil, tek sahipli durumda yerinde büyütmek olmalı.
+- **f-string içinde çift tırnaklı dize** (Pass 0'ın bulduğu ayrıştırıcı boşluğu):
+  `f{sys.read("a.txt")}` sözdizimi hatası. Ya çalıştır ya SPEC'e "kasıtlı olarak
+  dışarıda" diye yaz — ikisi de kabul, kararsız bırakmak değil.
+- `rs_host_fail`: fırlatmadan hata bildirmek isteyen host için. Artık altyapısı
+  var (`HostSonuc.hataMi`), geriye C tarafında bir fonksiyon kaldı.

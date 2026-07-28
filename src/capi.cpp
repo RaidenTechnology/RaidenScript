@@ -9,10 +9,12 @@
 #include "capi.h"
 
 #include <cstdlib>
+#include <exception>
 #include <memory>
 #include <sstream>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "diag.hpp"
@@ -48,6 +50,11 @@ struct rs_vm {
     const std::vector<rs::Interpreter::HostArg>* aktifArg = nullptr;
     std::string donenDize;
     bool donenDizeVar = false;
+
+    // Ters yön: son rs_call'ın sonucu dize ise burada tutulur (rs_result_str).
+    // Geri çağrıdan bağımsız — sahibi VM, ömrü bir sonraki rs_call'a kadar.
+    std::string sonucDize;
+    bool sonucDizeVar = false;
 };
 
 namespace {
@@ -85,6 +92,22 @@ struct ArgKapsami {
     ~ArgKapsami() { vm->aktifArg = nullptr; }
     ArgKapsami(const ArgKapsami&) = delete;
     ArgKapsami& operator=(const ArgKapsami&) = delete;
+};
+
+// Çağrı boyunca yorumlayıcının tanı hedefini değiştirir, çıkışta MUTLAKA geri
+// takar. Elle yazılmış geri takma satırı, callGlobal beklenmedik bir istisnayla
+// çıktığında atlanıyordu: yığındaki geçici Diagnostics yok oluyor, yorumlayıcı
+// ise onu göstermeye devam ediyordu — bir sonraki hata ölü belleğe yazılırdı.
+struct TaniKapsami {
+    rs::Interpreter* interp;
+    rs::Diagnostics* onceki;
+    TaniKapsami(rs::Interpreter* i, rs::Diagnostics& yeni, rs::Diagnostics& eski)
+        : interp(i), onceki(&eski) {
+        interp->setDiagnostics(yeni);
+    }
+    ~TaniKapsami() { interp->setDiagnostics(*onceki); }
+    TaniKapsami(const TaniKapsami&) = delete;
+    TaniKapsami& operator=(const TaniKapsami&) = delete;
 };
 
 }  // namespace
@@ -186,24 +209,49 @@ int rs_eval(rs_vm* vm, const char* kaynak, const char* ad) {
                 }
 
                 const ArgKapsami kapsam(vm, args);
-                const double d = cb(modul.c_str(), fn.c_str(),
-                                    sayilar.empty() ? nullptr : sayilar.data(),
-                                    static_cast<int>(sayilar.size()), user);
-
                 rs::Interpreter::HostSonuc s;
-                if (vm->donenDizeVar) {
-                    s.dizeMi = true;
-                    s.dize = std::move(vm->donenDize);
-                } else {
-                    s.sayi = d;
+                // İstisna DOĞDUĞU yerde durdurulur. rs_host_fn 'extern "C"';
+                // oradan çıkan bir C++ istisnasının yorumlayıcının karelerinden
+                // geçip rs_call'ın dışına ulaşması tanımsız davranıştı. Üstelik
+                // yıkıcıların çalışmadığı host'larda (tarayıcıda JS istisnası)
+                // her kaçış derinlik sayacından bir kare yiyordu — ölçülmüştü:
+                // 5.000 kaçıştan sonra güvenli özyineleme 1000'den 937'ye
+                // düşüyor, 50.000'de modül ölüyordu.
+                try {
+                    const double d = cb(modul.c_str(), fn.c_str(),
+                                        sayilar.empty() ? nullptr : sayilar.data(),
+                                        static_cast<int>(sayilar.size()), user);
+                    if (vm->donenDizeVar) {
+                        s.dizeMi = true;
+                        s.dize = std::move(vm->donenDize);
+                    } else {
+                        s.sayi = d;
+                    }
+                } catch (const std::exception& ex) {
+                    s.hataMi = true;
+                    s.hata = "host fonksiyonu '" + modul + "." + fn +
+                             "' istisna fırlattı: " + ex.what();
+                } catch (...) {
+                    s.hataMi = true;
+                    s.hata = "host fonksiyonu '" + modul + "." + fn +
+                             "' C++ olmayan bir istisna fırlattı";
                 }
                 return s;
             });
     }
 
     vm->yuklendi = true;
-    if (!vm->interp->run(vm->prog)) {
-        vm->sonHata = taniMetni(*vm->diag);
+    // Üst düzey deyimler de host çağırabilir; rs_call'daki son savunmanın eşi.
+    try {
+        if (!vm->interp->run(vm->prog)) {
+            vm->sonHata = taniMetni(*vm->diag);
+            return 1;
+        }
+    } catch (const std::exception& ex) {
+        vm->sonHata = std::string("gömme sınırını aşan istisna: ") + ex.what();
+        return 1;
+    } catch (...) {
+        vm->sonHata = "gömme sınırını aşan bilinmeyen istisna";
         return 1;
     }
     return 0;
@@ -222,6 +270,10 @@ int rs_call(rs_vm* vm, const char* fn, const double* args, int argc, double* out
         return 1;
     }
     vm->sonHata.clear();
+    // Dize kanalı çağrı başına kurulur; başarısız ya da sayı dönen bir çağrıdan
+    // sonra bir öncekinin metni okunmamalı.
+    vm->sonucDize.clear();
+    vm->sonucDizeVar = false;
 
     std::vector<rs::Value> degerler;
     degerler.reserve(static_cast<std::size_t>(argc));
@@ -232,16 +284,33 @@ int rs_call(rs_vm* vm, const char* fn, const double* args, int argc, double* out
     // Çağrının hataları çağrı başına temiz bir Diagnostics'e yazılsın; aksi hâlde
     // eval'den kalan uyarılar her rs_call'da tekrar basılır.
     rs::Diagnostics cagriTani(*vm->src);
-    vm->interp->setDiagnostics(cagriTani);
-
     rs::Value sonuc{rs::Nil{}};
-    const bool tamam = vm->interp->callGlobal(fn, degerler, sonuc);
-
-    vm->interp->setDiagnostics(*vm->diag);
+    bool tamam = false;
+    {
+        const TaniKapsami tani(vm->interp.get(), cagriTani, *vm->diag);
+        // Son savunma: buraya bir istisna ulaşırsa host'a değil sonHata'ya gider.
+        // Host geri çağrılarınınki köprüde yakalanıyor (bkz. rs_eval); bu blok
+        // yorumlayıcının kendi beklenmedik istisnaları için.
+        try {
+            tamam = vm->interp->callGlobal(fn, degerler, sonuc);
+        } catch (const std::exception& ex) {
+            vm->sonHata = std::string("gömme sınırını aşan istisna: ") + ex.what();
+            return 1;
+        } catch (...) {
+            vm->sonHata = "gömme sınırını aşan bilinmeyen istisna";
+            return 1;
+        }
+    }
 
     if (!tamam) {
         vm->sonHata = taniMetni(cagriTani);
         return 1;
+    }
+    if (const auto* sp = std::get_if<rs::Str>(&sonuc)) {
+        if (*sp != nullptr) {
+            vm->sonucDize = **sp;
+            vm->sonucDizeVar = true;
+        }
     }
     if (out != nullptr) {
         *out = rs::toDouble(sonuc);
@@ -265,6 +334,13 @@ const char* rs_arg_str(rs_vm* vm, int i) {
     }
     const std::string* p = (*vm->aktifArg)[static_cast<std::size_t>(i)].dize;
     return p != nullptr ? p->c_str() : nullptr;
+}
+
+const char* rs_result_str(rs_vm* vm) {
+    if (vm == nullptr || !vm->sonucDizeVar) {
+        return nullptr;
+    }
+    return vm->sonucDize.c_str();
 }
 
 void rs_return_str(rs_vm* vm, const char* s) {

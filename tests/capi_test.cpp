@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstring>
 #include <iostream>
+#include <stdexcept>
 #include <string>
 
 namespace {
@@ -364,6 +365,118 @@ void t17() {
     rs_free(vm);
 }
 
+// --- host sınırı: kaçan istisna (adım 18) ---
+
+// Kasten patlayan host: her çağrıda C++ istisnası fırlatır. Gerçek hayatta bu
+// JS köprüsünde bir TypeError, JNI'da bir RuntimeException oluyor.
+struct PatlayanKayit {
+    int cagri = 0;
+};
+
+double patlayanHost(const char* modul, const char* fn, const double* args, int argc, void* user) {
+    (void)modul;
+    (void)fn;
+    (void)args;
+    (void)argc;
+    ++static_cast<PatlayanKayit*>(user)->cagri;
+    throw std::runtime_error("host cokuyor");
+}
+
+// 18 — host fonksiyonundan kaçan istisna C sınırını GEÇMEMELİ
+//
+// Eskiden istisna rs_call'ın içinden geçip host'a dönüyordu: 'extern "C"'
+// sınırını aşmak tanımsız davranış, üstüne rs_call'ın çağrı başına açtığı
+// Diagnostics geri takılmadan yok oluyor ve yorumlayıcı ölü nesneyi gösteriyordu.
+void t18() {
+    rs_vm* vm = rs_new();
+    PatlayanKayit k;
+    rs_set_host(vm, patlayanHost, &k);
+    rs_register(vm, "ui", "patla");
+    const int e = rs_eval(vm,
+                          "include ui\n"
+                          "fn dene():\n"
+                          "    return ui.patla(1)\n"
+                          "fn korumali():\n"
+                          "    try:\n"
+                          "        ui.patla(1)\n"
+                          "    catch h:\n"
+                          "        return 7\n"
+                          "    return 0\n"
+                          "fn sag():\n"
+                          "    return 5\n",
+                          "t18.rai");
+
+    int c = 0;
+    bool kacti = false;
+    double out = 0.0;
+    try {
+        c = rs_call(vm, "dene", nullptr, 0, &out);
+    } catch (...) {
+        kacti = true;
+    }
+    const std::string hata = rs_last_error(vm);
+    bildir(e == 0 && !kacti && c != 0 && hata.find("host") != std::string::npos,
+           "host istisnasi C sinirini gecmiyor, hataya donuyor",
+           kacti ? "istisna rs_call'dan kacti" : hata);
+
+    // Host hatası betikte yakalanabilir olmalı — sıradan bir Error gibi.
+    double y = 0.0;
+    int cy = 0;
+    bool kacti2 = false;
+    try {
+        cy = rs_call(vm, "korumali", nullptr, 0, &y);
+    } catch (...) {
+        kacti2 = true;
+    }
+    bildir(!kacti2 && cy == 0 && yakin(y, 7.0), "host hatasi betikte catch ile yakalanabiliyor",
+           kacti2 ? "istisna kacti" : rs_last_error(vm));
+
+    // VM sonrasında kullanılabilir kalmalı: ne yığın ne tanı sızdı.
+    double s = 0.0;
+    const int cs = rs_call(vm, "sag", nullptr, 0, &s);
+    bildir(cs == 0 && yakin(s, 5.0), "kacan istisnadan sonra VM hala kullanilabilir",
+           rs_last_error(vm));
+    rs_free(vm);
+}
+
+// 19 — betiğin döndürdüğü dize host'a ulaşmalı
+//
+// rs_call'ın imzası double taşıyor ve öyle kalıyor (shipped host'lar ona bağlı);
+// dize yan kanaldan okunuyor — host->betik yönündeki rs_return_str'ın eşi.
+void t19() {
+    rs_vm* vm = rs_new();
+    const int e = rs_eval(vm,
+                          "fn ad():\n"
+                          "    return \"Raiden\"\n"
+                          "fn sayi():\n"
+                          "    return 5\n"
+                          // int(): host sayıları double gelir, "#5.0" olmasın.
+                          "fn birlestir(a, b):\n"
+                          "    return \"#\" + str(int(a + b))\n",
+                          "t19.rai");
+    double out = -1.0;
+    const int c = rs_call(vm, "ad", nullptr, 0, &out);
+    const char* s = rs_result_str(vm);
+    bildir(e == 0 && c == 0 && s != nullptr && std::strcmp(s, "Raiden") == 0,
+           "betikten donen dize rs_result_str ile okunuyor",
+           s != nullptr ? std::string(s) : std::string("<NULL>"));
+
+    // Sayı dönen çağrıdan sonra bayat dize kalmamalı.
+    const int c2 = rs_call(vm, "sayi", nullptr, 0, &out);
+    bildir(c2 == 0 && yakin(out, 5.0) && rs_result_str(vm) == nullptr,
+           "sayi donen cagridan sonra rs_result_str NULL", rs_last_error(vm));
+
+    // Hesaplanmış dize de gelmeli, out yine 0 kalmalı (eski sözleşme bozulmuyor).
+    const double args[2] = {2.0, 3.0};
+    double out3 = -1.0;
+    const int c3 = rs_call(vm, "birlestir", args, 2, &out3);
+    const char* s3 = rs_result_str(vm);
+    bildir(c3 == 0 && s3 != nullptr && std::strcmp(s3, "#5") == 0 && yakin(out3, 0.0),
+           "hesaplanmis dize donuyor, out 0 kaliyor",
+           s3 != nullptr ? std::string(s3) : std::string("<NULL>"));
+    rs_free(vm);
+}
+
 }  // namespace
 
 int main() {
@@ -385,6 +498,8 @@ int main() {
     t15();
     t16();
     t17();
+    t18();
+    t19();
     std::cout << "\ngecen: " << gecen << "  kalan: " << kalan << '\n';
     return kalan == 0 ? 0 : 1;
 }

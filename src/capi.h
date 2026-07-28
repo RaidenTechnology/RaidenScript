@@ -91,6 +91,20 @@ const char* rs_arg_str(rs_vm* vm, int i);
  * değeri yok sayılır. Metin kopyalanır, sahiplik host'ta kalır. */
 void rs_return_str(rs_vm* vm, const char* s);
 
+/* Son rs_call'ın sonucu betikte bir DİZE ise metni, değilse NULL döner.
+ *
+ * rs_call'ın imzası değişmedi — out hâlâ double ve dize dönen bir çağrıda 0
+ * kalır (sınır skaler, tip taşımıyor). Dize o kanaldan sıkıştırılmak yerine
+ * yanından okunuyor; rs_return_str'ın ters yönü budur:
+ *
+ *     betik:  fn basligi(): return "Rapor #7"
+ *     host :  rs_call(vm, "basligi", NULL, 0, NULL);
+ *             const char* b = rs_result_str(vm);   // "Rapor #7"
+ *
+ * Sahibi VM'dir; bir sonraki rs_call'a kadar geçerlidir. Her rs_call bu kanalı
+ * baştan kurar, yani sayı dönen bir çağrıdan sonra bayat metin okunmaz. */
+const char* rs_result_str(rs_vm* vm);
+
 #ifdef __cplusplus
 }  /* extern "C" */
 #endif

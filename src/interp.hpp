@@ -65,6 +65,15 @@ public:
         double sayi = 0;
         bool dizeMi = false;
         std::string dize;
+
+        // Host geri çağrısı istisnayla bitti. Köprü (capi.cpp) istisnayı DOĞDUĞU
+        // yerde yakalar ve buraya yazar; yorumlayıcı da bunu sıradan bir Error'a
+        // çevirir. İstisnanın yorumlayıcının karelerinden geçmesine izin vermek
+        // iki şeyi birden kırıyordu: 'extern "C"' sınırını aşmak tanımsız
+        // davranış, ve yıkıcıların çalışmadığı host'larda (wasm'da JS istisnası)
+        // derinlik_ geri alınmadan sızıyordu.
+        bool hataMi = false;
+        std::string hata;
     };
     using HostFn = std::function<HostSonuc(const std::string& modul, const std::string& fn,
                                            const std::vector<HostArg>& args)>;

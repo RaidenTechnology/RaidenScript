@@ -382,9 +382,16 @@ Rules of the boundary:
 - **One VM = one script.** `rs_eval` is called once. Need a second script? Open a
   second VM — it is cheap.
 - **Numbers cross as `double`.** Strings travel *beside* them in a separate
-  channel (`rs_arg_str` / `rs_return_str`), never packed inside a number. There
-  is no silent "this double is really a handle" contract, because such a contract
-  quietly moves the wrong money the first time somebody misreads it.
+  channel, never packed inside a number. There is no silent "this double is
+  really a handle" contract, because such a contract quietly moves the wrong
+  money the first time somebody misreads it. Three calls, all additive to the
+  original signatures: `rs_arg_str` (script → host, inside a callback),
+  `rs_return_str` (host → script, inside a callback), and `rs_result_str`
+  (script → host, the value a `rs_call` returned).
+- **A host callback may throw.** An exception escaping `rs_host_fn` is caught at
+  the boundary and handed to the script as an ordinary `Error`, so `catch` sees
+  it and an uncaught one reaches `rs_last_error`. It never crosses back into your
+  C code.
 - **Register before you `eval`**, because `include game` is resolved during
   `eval`.
 
@@ -498,19 +505,30 @@ bridge lowers it to 400 on open, because a default JVM thread has a 1 MB stack.
 | WebAssembly | **build with `-sSTACK_SIZE=8MB`** (64 KB default dies at ~130) | ~1000 frames | 800 |
 | JVM | 1 MB default, ~5000 frames with `-Xss16m` | ~500 frames | 400 (set by the bridge) |
 
-**A host exception that escapes into the interpreter leaks the stack
-permanently.** Measured in the browser: after 5,000 escaping exceptions the safe
-recursion depth fell from 1000 to 937; at 50,000 the module died. Always catch in
-your bridge — the bundled JS and Java bridges already do.
+**~~A host exception that escapes into the interpreter leaks the stack
+permanently.~~ Fixed (28 Jul 2026).** It used to be true — measured in the
+browser, 5,000 escaping exceptions dropped the safe recursion depth from 1000 to
+937, and 50,000 killed the module — because the exception unwound through
+interpreter frames whose destructors a JS-thrown exception never runs, and
+because crossing an `extern "C"` boundary is undefined behaviour anyway. The
+throw is now caught in the bridge, at the call site, before it enters a single
+interpreter frame; the script sees a normal `Error` instead. Catching in your own
+bridge is still good manners, but it is no longer load-bearing.
 
-**A script cannot catch a host error.** `try/catch` in the script does not see an
-exception thrown by a host function. Planned fix: `rs_host_fail`.
+**~~A script cannot catch a host error.~~ Partly fixed (28 Jul 2026).** A host
+function that *throws* now surfaces in the script as an ordinary `Error`, so
+`try/catch` sees it. A host that wants to signal failure *without* throwing still
+has no dedicated call — `rs_host_fail` remains unbuilt.
 
 **`s = s + x` in a loop is quadratic.** Measured 7.3× slower than `list.push`
 plus `join` at 12,000 pieces. Build a list and join it once.
 
-**A script returning a string to `rs_call` silently yields 0.** The string
-channel is host→script only for now.
+**~~A script returning a string to `rs_call` silently yields 0.~~ Fixed
+(28 Jul 2026).** `out` is still `0` for a string result — `rs_call`'s signature
+carries `double` and shipped hosts depend on that — but the text is now readable
+next to it with `rs_result_str(vm)`, which returns `NULL` when the last call
+returned something other than a string. Each `rs_call` rebuilds the channel, so
+there is no stale text to misread.
 
 **Host numbers are doubles.** `items[u]` with `u = 0.0` is an error; call
 `int(...)` at every event entry point.

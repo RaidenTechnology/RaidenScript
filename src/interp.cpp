@@ -1405,7 +1405,7 @@ std::optional<Value> Interpreter::hostModul(const std::string& modul) {
         harita->entries.emplace_back(
             makeStr(fnAd),
             makeNative(modul + "." + fnAd, 0, -1,
-                       [modul, fnAd, cb](std::vector<Value>& a) -> Value {
+                       [modul, fnAd, cb, this](std::vector<Value>& a) -> Value {
                            std::vector<HostArg> argumanlar;
                            argumanlar.reserve(a.size());
                            for (const auto& v : a) {
@@ -1418,6 +1418,14 @@ std::optional<Value> Interpreter::hostModul(const std::string& modul) {
                                argumanlar.push_back(h);
                            }
                            const HostSonuc s = cb(modul, fnAd, argumanlar);
+                           if (s.hataMi) {
+                               // Köprüde yakalanan host istisnası burada betiğin
+                               // göreceği hâle giriyor: sıradan bir Error. Betik
+                               // 'catch' ile yakalayabilir, yakalamazsa host
+                               // rs_last_error'da tam metni okur.
+                               hata(Span{0, 0}, s.hata,
+                                    "host geri çağrısı kendi istisnalarını yakalamalı");
+                           }
                            if (s.dizeMi) {
                                return makeStr(s.dize);
                            }

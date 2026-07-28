@@ -904,3 +904,49 @@ değerlendirmesindeki aynı sızıntı da kapandı).
 (double'da yapılıyor); f-string biçim ekinde aynı koşul iki kez yazılmıştı;
 `indeksOku`'da ölü bir dal vardı; `cls` boş bir örnekte üye okuma null
 dereference yapabiliyordu.
+
+---
+
+## 28 Temmuz 2026 — Gömme sınırı: kaçan istisna ve dönen dize (selfdev turu 1)
+
+**Dönüm noktası yok, borç kapatma var.** README'nin "bilinen sınırlar" listesinde
+duran üç açık sorundan ikisi kapandı. İkisi de aynı yerde: host ile betiğin
+buluştuğu C sınırında.
+
+**1. Host fonksiyonundan kaçan istisna.** Ölçülmüş belirti tarayıcıdaydı: 5.000
+kaçıştan sonra güvenli özyineleme derinliği 1000'den 937'ye iniyor, 50.000'de
+modül ölüyordu. İki ayrı yanlış vardı. İstisna `extern "C"` olan `rs_host_fn`'den
+çıkıp `rs_call`'ın dışına ulaşıyordu — bu zaten tanımsız davranış. Ve yolu
+üzerinde yorumlayıcının kareleri vardı; JS'ten fırlatılan bir istisnada o
+karelerin yıkıcıları çalışmadığı için `derinlik_` her seferinde geri alınmadan
+kalıyordu.
+
+Çözüm istisnayı **doğduğu yerde** durdurmak oldu: köprü `cb(...)` çağrısını
+sarıyor, istisnayı `HostSonuc.hataMi`'ye yazıyor, yorumlayıcı da bunu tek bir
+yerde sıradan bir `Error`'a çeviriyor. İstisna artık tek bir yorumlayıcı
+karesine bile girmiyor, dolayısıyla sızacak sayaç da yok. Yan kazanç: host hatası
+betikte `catch` ile yakalanabilir hâle geldi — listedeki üçüncü sınırın yarısı.
+
+**🐛 Aynı yerde ikinci hata: ölü `Diagnostics`.** `rs_call` çağrı başına yığında
+bir `Diagnostics` açıp yorumlayıcıya takıyor, sonra elle geri takıyordu. O "sonra"
+satırı istisna yolunda atlanıyor, geçici nesne yok oluyor, yorumlayıcı ise onu
+göstermeye devam ediyordu; bir sonraki hata ölü belleğe yazılırdı. Elle geri alma
+yerine RAII (`TaniKapsami`) — bu dosyada aynı dersin üçüncü tekrarı.
+
+**2. Betiğin döndürdüğü dize `rs_call`'da 0 oluyordu.** Dize kanalı yalnızca geri
+çağrının içinde çalışıyordu, yani host→betik yönünde. `rs_call`'ın imzasına
+dokunmak yasak (gönderilmiş host'lar ona bağlı), o yüzden ek bir fonksiyon:
+`rs_result_str(vm)`. `out` dize dönen çağrıda hâlâ 0 — sınır skaler kalıyor —
+ama metin yanından okunuyor. Her `rs_call` kanalı sıfırlıyor ki sayı dönen bir
+çağrıdan sonra bayat metin okunmasın.
+
+**Yöntem notu.** Dört denetim `tests/capi_test.cpp`'ye önce yazıldı ve
+kırmızıda görüldü (`istisna rs_call'dan kacti`, `<NULL>`), sonra düzeltildi.
+Denetimlerden biri ilk turda yanlış beklentiyle kırmızı kaldı: `str(a + b)`
+`"5.0"` veriyordu, çünkü host sayıları double gelir. Dilin hatası değil,
+README'de zaten yazan davranış — testi `int()` kullanacak şekilde düzelttim, ki
+aynı zamanda doğru kullanımın örneği olsun.
+
+Anahtar kelime eklenmedi (29/30 duruyor), mevcut C API imzalarına dokunulmadı.
+Kalan sınırlar: `string +=` karesel; fırlatmadan hata bildirmek isteyen host için
+`rs_host_fail` hâlâ yok.
