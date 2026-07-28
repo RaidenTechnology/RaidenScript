@@ -214,9 +214,16 @@ int rs_eval(rs_vm* vm, const char* kaynak, const char* ad) {
                 // oradan çıkan bir C++ istisnasının yorumlayıcının karelerinden
                 // geçip rs_call'ın dışına ulaşması tanımsız davranıştı. Üstelik
                 // yıkıcıların çalışmadığı host'larda (tarayıcıda JS istisnası)
-                // her kaçış derinlik sayacından bir kare yiyordu — ölçülmüştü:
-                // 5.000 kaçıştan sonra güvenli özyineleme 1000'den 937'ye
-                // düşüyor, 50.000'de modül ölüyordu.
+                // her kaçış derinlik sayacından bir kare yiyebilir.
+                //
+                // ÖLÇÜM NOTU (28 Tem 2026): native'de kaçış başına sızıntı
+                // ÖLÇÜLMEDİ — 5.000 kaçıştan sonra ulaşılabilen derinlik 798'de
+                // sabit kaldı, çünkü burada yığın çözülürken yıkıcılar çalışıyor
+                // ve sayaç geri veriliyor. Sızıntı senaryosu yalnızca yıkıcıların
+                // atlandığı host'lar için TEORİK; wasm'da ölçülmedi. Düzeltmenin
+                // ölçülmüş gerekçesi sızıntı değil, kaçışın kendisi: eski ağaçta
+                // 5.000 çağrının 5.000'i rs_call'ın dışına çıkıyordu (extern "C"
+                // sınırını aşan istisna = tanımsız davranış), yenisinde sıfırı.
                 try {
                     const double d = cb(modul.c_str(), fn.c_str(),
                                         sayilar.empty() ? nullptr : sayilar.data(),
