@@ -730,6 +730,182 @@ void t22() {
     rs_free(vm);
 }
 
+// 23 — indeksli hedefte metin biriktirme de karesel olmamalı
+//
+// Pass 2 's += x' ve 's = s + x'i düzeltti ama yalnız DEĞİŞKEN yuvası için. Aynı
+// döngü 'd["s"] += x' diye yazılınca oku-değiştir-yaz yolu (indeksOku değeri
+// KOPYALAYARAK döndürür) hâlâ her adımda tüm metni kopyalıyor. Ölçüm t20'nin
+// yöntemiyle: makineyi kendi üstünde, aynı parça sayısıyla, 'list.push + join'
+// tabanına oran olarak — sanitizer'lı koşumda da geçerli kalsın diye.
+void t23() {
+    rs_vm* vm = rs_new();
+    const int e = rs_eval(vm,
+                          "fn listeyle():\n"
+                          "    p = []\n"
+                          "    for i in 0..60000:\n"
+                          "        p.push(\"0123456789ab\")\n"
+                          "    return len(p.join(\"\"))\n"
+                          "fn haritada():\n"
+                          "    d = {\"s\": \"\"}\n"
+                          "    for i in 0..60000:\n"
+                          "        d[\"s\"] += \"0123456789ab\"\n"
+                          "    return len(d[\"s\"])\n"
+                          "fn listede():\n"
+                          "    L = [\"\"]\n"
+                          "    for i in 0..60000:\n"
+                          "        L[0] += \"0123456789ab\"\n"
+                          "    return len(L[0])\n"
+                          // 'd.s' haritada 'd["s"]' ile aynı yol (interp.cpp,
+                          // noktayla haritaya yazma) — o da düzelmeli.
+                          "fn noktayla():\n"
+                          "    d = {\"s\": \"\"}\n"
+                          "    for i in 0..60000:\n"
+                          "        d.s += \"0123456789ab\"\n"
+                          "    return len(d.s)\n",
+                          "t23.rai");
+    bildir(e == 0, "t23 betigi derlendi", rs_last_error(vm));
+
+    double nListe = 0.0, nHarita = 0.0, nListede = 0.0, nNokta = 0.0;
+    const long long msListe = sureMs(vm, "listeyle", &nListe);
+    const long long msHarita = sureMs(vm, "haritada", &nHarita);
+    const long long msListede = sureMs(vm, "listede", &nListede);
+    const long long msNokta = sureMs(vm, "noktayla", &nNokta);
+
+    bildir(yakin(nHarita, 720000.0) && yakin(nListede, 720000.0) &&
+               yakin(nNokta, 720000.0),
+           "indeksli biriktirme dogru uzunlukta metin uretiyor",
+           std::to_string(nHarita) + "/" + std::to_string(nListede) + "/" +
+               std::to_string(nNokta));
+
+    std::cout << "  ~     olcum: liste+join " << msListe << "ms, 'd[k] +=' "
+              << msHarita << "ms, 'L[i] +=' " << msListede << "ms, 'd.k +=' "
+              << msNokta << "ms\n";
+
+    const long long tavan = msListe * 3 + 150;
+    struct Olcum {
+        long long ms;
+        const char* ad;
+    };
+    const Olcum olculen[] = {
+        {msHarita, "'d[\"k\"] += x' dogrusal (liste+join tabanina gore)"},
+        {msListede, "'liste[i] += x' dogrusal (liste+join tabanina gore)"},
+        {msNokta, "'d.k += x' dogrusal (liste+join tabanina gore)"},
+    };
+    for (const auto& o : olculen) {
+        bildir(o.ms <= tavan, o.ad,
+               std::to_string(o.ms) + "ms > " + std::to_string(tavan) +
+                   "ms (taban " + std::to_string(msListe) + "ms)");
+    }
+    rs_free(vm);
+}
+
+// 24 — indeksli yuvada yerinde büyütme gözlemlenebilir olmamalı
+//
+// t21'in indeks yolu için karşılığı. Yuvaya işaretçi alan hızlı yolun tek
+// tehlikesi takma ad: 't = d["k"]' varken 'd["k"] += x' t'yi de değiştirirse
+// SPEC §2 kırılır. Ayrıca hızlı yol var olmayan yuvayı YARATMAMALI ve tanı
+// mesajlarını yutmamalı — hepsi burada.
+void t24() {
+    rs_vm* vm = rs_new();
+    const int e = rs_eval(vm,
+                          "fn haritaTakmaAd():\n"
+                          "    d = {\"k\": \"a\"}\n"
+                          "    t = d[\"k\"]\n"
+                          "    d[\"k\"] += \"b\"\n"
+                          "    return t + \"|\" + d[\"k\"]\n"
+                          "fn listeTakmaAd():\n"
+                          "    L = [\"a\"]\n"
+                          "    t = L[0]\n"
+                          "    L[0] += \"b\"\n"
+                          "    return t + \"|\" + L[0]\n"
+                          // Aynı yuva iki yerden görünüyor: harita listede.
+                          "fn paylasilanHarita():\n"
+                          "    d = {\"k\": \"a\"}\n"
+                          "    L = [d]\n"
+                          "    t = L[0][\"k\"]\n"
+                          "    d[\"k\"] += \"b\"\n"
+                          "    return t + \"|\" + L[0][\"k\"]\n"
+                          "fn kendine():\n"
+                          "    d = {\"k\": \"ab\"}\n"
+                          "    d[\"k\"] += d[\"k\"]\n"
+                          "    return d[\"k\"]\n"
+                          // Negatif indeks yuvayı doğru yerde bulmalı.
+                          "fn negatifIndeks():\n"
+                          "    L = [\"x\", \"a\"]\n"
+                          "    L[-1] += \"b\"\n"
+                          "    return L[0] + \"|\" + L[1]\n"
+                          // Sayıda '+=' ve diğer bileşik atamalar bozulmamalı.
+                          "fn sayilar():\n"
+                          "    d = {\"n\": 1}\n"
+                          "    d[\"n\"] += 4\n"
+                          "    d[\"n\"] *= 3\n"
+                          "    return str(d[\"n\"])\n"
+                          // Var olmayan anahtar: hızlı yol sessizce yaratmamalı.
+                          "fn yokAnahtar():\n"
+                          "    d = {}\n"
+                          "    d[\"yok\"] += \"x\"\n"
+                          "    return \"olmamaliydi\"\n"
+                          "fn sinirDisi():\n"
+                          "    L = []\n"
+                          "    L[0] += \"x\"\n"
+                          "    return \"olmamaliydi\"\n"
+                          "fn tipHatasi():\n"
+                          "    d = {\"n\": 1}\n"
+                          "    d[\"n\"] += \"x\"\n"
+                          "    return \"olmamaliydi\"\n"
+                          // Yuva METİN ama sağ taraf değil: hızlı yol burada
+                          // devreye girip vazgeçmek zorunda, tanıyı yutmadan.
+                          "fn metneSayi():\n"
+                          "    d = {\"s\": \"a\"}\n"
+                          "    d[\"s\"] += 1\n"
+                          "    return \"olmamaliydi\"\n",
+                          "t24.rai");
+    bildir(e == 0, "t24 betigi derlendi", rs_last_error(vm));
+
+    struct Bekleme {
+        const char* fn;
+        const char* deger;
+        const char* ad;
+    };
+    const Bekleme beklenen[] = {
+        {"haritaTakmaAd", "a|ab", "haritada takma ad 'd[k] += x' ile bozulmuyor"},
+        {"listeTakmaAd", "a|ab", "listede takma ad 'L[i] += x' ile bozulmuyor"},
+        {"paylasilanHarita", "a|ab", "paylasilan haritada eski kopya bozulmuyor"},
+        {"kendine", "abab", "'d[k] += d[k]' kendini ikiler"},
+        {"negatifIndeks", "x|ab", "negatif indeks dogru yuvayi buyutuyor"},
+        {"sayilar", "15", "sayida bilesik atama bozulmadi"},
+    };
+    for (const auto& b : beklenen) {
+        double out = 0.0;
+        const int c = rs_call(vm, b.fn, nullptr, 0, &out);
+        const char* g = rs_result_str(vm);
+        bildir(c == 0 && g != nullptr && std::strcmp(g, b.deger) == 0, b.ad,
+               g != nullptr ? std::string(g) : std::string("<NULL> ") + rs_last_error(vm));
+    }
+
+    // Hızlı yol tanıyı yutmamalı: yuva yoksa hata, tip tutmuyorsa hata.
+    struct Hata {
+        const char* fn;
+        const char* parca;
+    };
+    // Aranan parçalar bilerek ASCII: kaynak dosyanın kodlaması testin sonucunu
+    // belirlemesin.
+    const Hata hatalar[] = {
+        {"yokAnahtar", "anahtar"},
+        {"sinirDisi", "indeksi"},
+        {"tipHatasi", "tiplerde"},
+        {"metneSayi", "metin"},
+    };
+    for (const auto& h : hatalar) {
+        double out = 0.0;
+        const int c = rs_call(vm, h.fn, nullptr, 0, &out);
+        const std::string m = rs_last_error(vm);
+        bildir(c != 0 && m.find(h.parca) != std::string::npos,
+               std::string("'") + h.fn + "' hala hata veriyor", m);
+    }
+    rs_free(vm);
+}
+
 }  // namespace
 
 int main() {
@@ -756,6 +932,8 @@ int main() {
     t20();
     t21();
     t22();
+    t23();
+    t24();
     std::cout << "\ngecen: " << gecen << "  kalan: " << kalan << '\n';
     return kalan == 0 ? 0 : 1;
 }

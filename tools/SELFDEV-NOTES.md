@@ -190,3 +190,42 @@ okurdu. Çözümleyici `outer a`yı `a` bu kapsamda tanımlıyken zaten reddediy
 güvence çözümleyicinin kapsam kavramının çalışma zamanı `Environment`'ıyla
 birebir örtüşmesine bağlı. Nadir bir şeklin hızı o bağı kurmaya değmedi;
 `outer` genel yoldan geçiyor ve iki yolun anlaştığı bir denetim var.
+
+## Pass 4 — indeksli hedefte metin biriktirme (28 Tem 2026)
+
+**Alan: yorumlayıcı/atama yolu.** Pass 3 lexer'daydı, bu tur oraya dönmedi.
+Pass 2'den devredilen, iki turdur elde kalan en eski açık madde kapandı:
+`d["k"] += x`, `liste[i] += x` ve `d.k += x` artık doğrusal.
+
+Kırmızı kanıt (60.000 parça, 82 ms `list.push`+`join` tabanına karşı):
+`d["k"] +=` 3058 ms (36×), `liste[i] +=` 5199 ms (61×), `d.k +=` 4838 ms (57×).
+Düzeltmeden sonra üçü de ~60 ms — tabanın altında.
+
+Yapılan: `indeksYuvasi(obj, idx)` (`interp.cpp`, `metneEkle`'nin yanında) yuvanın
+kendisine işaretçi veriyor; Pass 2'nin `yerindeTampon` mantığı sahip sayısı 1 ile
+aynen uygulanıyor. İki çağrı yeri: `visit(AssignStmt)`'in IndexExpr dalı ve
+haritaya noktayla yazma dalı. Ayrıntı ve gerekçe WORKLOG'da.
+
+**Üç tuzak, bir sonraki tur için de geçerli:**
+- **Yuva işaretçisi aldıktan sonra kullanıcı kodu çalıştırma.** Haritanın
+  `entries`'i vektör; ekleme adresleri taşır ve işaretçi sarkar. Burada güvenlik
+  sıradan geliyor: sağ taraf, nesne ve indeks işaretçiden ÖNCE değerlendiriliyor.
+  Genel yol (`birlesik`/`ikili`) bilerek işaretçiye taşınmadı — ileride kullanıcı
+  koduna dönebilecek tek yer orası. SPEC §2'ye değişmez olarak yazıldı.
+- **Hızlı yol yeni yuva yaratmamalı.** `d["yok"] += x` hata vermeye devam
+  etmeli, sessizce anahtar açmamalı. `indeksYuvasi` var olmayan yuvada `nullptr`
+  dönüyor ve tanıyı eski yol veriyor; dört denetim buna bağlı.
+- **Gerileme koruması kırmızıda yeşil görünür, bu doğru.** t24 (doğruluk)
+  düzeltmeden önce de tamamen yeşildi; kırmızıda olması beklenen t23 (süre).
+  "Denetim önce kırmızı olmalı" kuralını doğruluk denetimine uygularsan yanlış
+  denetim yazarsın — t24 hızlı yolun BOZMAMASI gerekeni kilitliyor.
+
+Sıradaki turun bakacağı yerler, öncelik sırasıyla:
+- `rs_host_fail`: fırlatmadan hata bildirmek isteyen host için. Altyapısı Pass
+  1'den var (`HostSonuc.hataMi`), geriye C tarafında bir fonksiyon kaldı. Dört
+  turdur listede ve artık en eski açık madde — küçük iş, sıradaki tur bunu alsın.
+- Tek tırnaklı f-string interpolasyonun içinde bile satırında kapanmak zorunda
+  (SPEC'e yazılı sınır); uzun ifadeler için `f"""..."""` gerekiyor.
+- `metneEkle` yalnız `+=`/`s = s + x` şekillerini tanıyor. `p.join`'un kendisi
+  ve `f"..."` birleştirmesi ayrı yollar — ölçülmedi, karesel olup olmadıkları
+  bilinmiyor. Ölçüm şekli hazır (t20/t23'ün oran yöntemi).

@@ -530,9 +530,17 @@ old advice here is withdrawn: write the loop the obvious way.
 Strings stay immutable (SPEC §2). The interpreter grows one in place only when
 the value being overwritten is provably the sole owner, which no program can
 observe; any alias — `t = s`, a copy in a list, `s += s`, a value passed to a
-function — falls back to copying. Assignment through an index or a map key
-(`d["k"] += x`) still copies, because those go through a read-modify-write path
-that has no slot to grow.
+function — falls back to copying.
+
+**~~`d["k"] += x` and `list[i] += x` are still quadratic.~~ Fixed (28 Jul 2026).**
+The variable case was fixed first; accumulating into a map key or a list element
+kept copying, because the read-modify-write path handed back a *copy* of the
+value and had no slot to grow. Measured at 60,000 pieces against an 82 ms
+`list.push` plus `join` baseline: `d["k"] += x` 3058 ms, `list[i] += x` 5199 ms,
+`d.k += x` 4838 ms — 36×, 61× and 57×. Compound assignment now takes a pointer
+to the slot itself when one genuinely exists, and all three run in ~60 ms. The
+same sole-owner rule applies, so aliases still copy; a missing key or an
+out-of-range index still raises rather than quietly creating a slot.
 
 **~~A script returning a string to `rs_call` silently yields 0.~~ Fixed
 (28 Jul 2026).** `out` is still `0` for a string result — `rs_call`'s signature

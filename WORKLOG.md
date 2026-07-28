@@ -1052,3 +1052,50 @@ Anahtar kelime eklenmedi (29/30 duruyor), C API imzalarına dokunulmadı.
 Kalan sınırlar: tek tırnaklı f-string interpolasyonun içinde bile satırında
 kapanmak zorunda (uzun ifade için `f"""..."""`); `d["k"] += x` hâlâ kopyalıyor;
 `rs_host_fail` hâlâ yok.
+
+---
+
+## 28 Temmuz 2026 — indeksli hedefte metin biriktirme (selfdev turu 4)
+
+Pass 2'den devredilen ve iki turdur elde kalan madde kapandı: `d["k"] += x`,
+`liste[i] += x` ve `d.k += x` artık doğrusal.
+
+**Sorun.** Pass 2 dizeyi yerinde büyütmeyi getirdi ama yalnız *değişken* yuvası
+için — `metneEkle` bir `Value*` istiyor, elde bir yuva işaretçisi olan yollar da
+sadece onlardı. İndeksli hedef `indeksOku` ile okunuyor ve o fonksiyon değeri
+**kopyalayarak** döndürüyor: elde büyütülecek yuva değil, yuvanın kopyası var.
+Dolayısıyla her adım tüm metni yeniden kopyalıyordu. 60.000 parçada, 82 ms'lik
+`list.push`+`join` tabanına karşı: `d["k"] += x` 3058 ms (36×), `liste[i] += x`
+5199 ms (61×), `d.k += x` 4838 ms (57×).
+
+**Çözüm.** `indeksYuvasi(obj, idx)` — yuvanın kendisine işaretçi. Yalnız yuva
+gerçekten varsa döner (listede sınır içi eleman, haritada duran anahtar);
+başka her durumda `nullptr` ve çağıran eski oku-değiştir-yaz yolundan gider.
+Hata bildirmiyor, çünkü bildirmesi gerekmiyor: tanıyı zaten `indeksOku` veriyor
+ve o yol olduğu gibi duruyor. Sahip sayısı `s += x` ile aynı (1) — yuva tek
+sahip. Üç ölçüm de ~60 ms, yani tabanın altında.
+
+**Neden yeni yuva yaratmıyor.** `d["yok"] += x` hata vermeli, sessizce anahtar
+açmamalı. Hızlı yol var olmayan anahtarı görünce çekiliyor ve genel yol eski
+hatayı aynen veriyor. Aynısı sınır dışı indeks ve indekslenemez tip için.
+
+**İşaretçinin ömrü — asıl tehlike bu.** Haritanın `entries`'i bir vektör;
+eleman eklenirse adresler taşınır ve elde kalan işaretçi sarkar. Güvenlik
+şuradan geliyor: `visit(AssignStmt)` sağ tarafı (`deger`), nesneyi ve indeksi
+işaretçi alınmadan **önce** değerlendiriyor. İşaretçi alındıktan sonra çalışan
+tek şey `metneEkle`'nin `append`'i — kullanıcı koduna dönüş yok. Bu yüzden
+işaretçi alındığı satırda tüketiliyor, saklanmıyor; SPEC §2'ye de değişmez
+olarak yazıldı. Genel yol (`birlesik`, sayılar, diğer bileşik atamalar) bilerek
+işaretçiye taşınmadı — `ikili` ileride kullanıcı koduna dönebilecek tek yer.
+
+**Yöntem.** Önce denetimler yazıldı, kırmızıda görüldü (yukarıdaki üç ölçüm
+oradan). t23 süre — t20'nin yöntemi: aynı döngü, aynı parça sayısı, tek fark
+biriktirme yöntemi; eşik mutlak süre değil aynı koşumdaki `list.push`+`join`
+tabanına oran, sanitizer'lı koşumda da geçerli kalsın diye. t24 doğruluk: takma
+ad (harita, liste, listedeki paylaşılan harita), `d[k] += d[k]`, negatif indeks,
+sayıda bileşik atama, ve dört tanı denetimi. t24'ün düzeltmeden **önce de**
+yeşil olması doğru — o gerileme koruması, kırmızıda olması beklenen t23.
+
+65 denetim yeşil, temiz `make` sıfır uyarı, `make DEBUG=1 test` (sanitizer)
+yeşil. Anahtar kelime eklenmedi (29/30), C API imzalarına dokunulmadı.
+Kalan sınırlar: `rs_host_fail` hâlâ yok; tek tırnaklı f-string hâlâ tek satır.

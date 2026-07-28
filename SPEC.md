@@ -79,11 +79,18 @@ Bu tablo dilin karakterini belirler. Her satırın bir gerekçesi var; gerekçe 
 **Dize değişmezliği gözlemsel bir sözdür.** Hiçbir program bir dizeyi başkasının
 gözünde değiştiremez — dilin kuralı bu, ve bu kural kırılmadı. Yorumlayıcı ise
 üstüne zaten yazılacak olan yuvadaki dizeyi, kanıtlanmış tek sahibi olduğunda
-yerinde büyütür; `s += x` ve `s = s + x` döngüde karesel olmasın diye. Takma adın
-her biçimi — `t = s`, listedeki kopya, `s += s`, fonksiyona geçen değer —
-kopyalamaya döner. Bu bir dil kuralı değil, uygulama ayrıntısı; ama `Str`'ye elle
-yazan yeni bir kod yolu açan herkesin uyması gereken değişmez şu: **sahip sayısı
-beklenenden fazlaysa dizeye dokunulmaz** (`value.hpp`, `yerindeTampon`).
+yerinde büyütür; `s += x` ve `s = s + x` döngüde karesel olmasın diye. Aynı şey
+indeksli hedefte de geçerli: `d["k"] += x`, `liste[i] += x` ve `d.k += x`
+yuvanın kendisine işaretçi alır. Takma adın her biçimi — `t = s`, listedeki
+kopya, `s += s`, `t = d["k"]`, fonksiyona geçen değer — kopyalamaya döner. Bu bir
+dil kuralı değil, uygulama ayrıntısı; ama `Str`'ye elle yazan yeni bir kod yolu
+açan herkesin uyması gereken değişmez şu: **sahip sayısı beklenenden fazlaysa
+dizeye dokunulmaz** (`value.hpp`, `yerindeTampon`).
+
+Yuvaya işaretçi alan yol için ikinci bir değişmez: **işaretçi alındıktan sonra
+kullanıcı kodu çalıştırılamaz.** Haritanın `entries` vektörü büyürse adresler
+taşınır; `indeksYuvasi` (`interp.cpp`) bu yüzden yalnız var olan bir yuvayı
+döndürür, yenisini yaratmaz ve alındığı satırda tüketilir.
 
 ---
 

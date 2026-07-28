@@ -1084,6 +1084,35 @@ static bool metneEkle(Value* yuva, const Value& ek, long sahip) {
     return true;
 }
 
+// İndeksli hedefin yuvasına doğrudan işaretçi. Yuva GERÇEKTEN varsa döner:
+// listede sınır içi bir eleman, haritada zaten duran bir anahtar. Başka her
+// durumda (yanlış indeks tipi, sınır dışı, olmayan anahtar, metin/başka tip)
+// nullptr — burası hiç hata bildirmez, çağıran sıradan oku-değiştir-yaz
+// yolundan gidince tanıyı indeksOku/indeksYaz zaten veriyor. Yeni yuva
+// YARATMAZ: 'd["yok"] += x' hâlâ hata, sessizce anahtar açmaz.
+//
+// İşaretçi kırılgan: haritanın 'entries' vektörü büyürse adresler taşınır,
+// listede push aynı şekilde. Çağrıldığı iki yerde de bütün değerlendirme
+// (sağ taraf, nesne, indeks) bitmiş oluyor ve arada kullanıcı kodu çalışmıyor.
+// Alındığı satırda kullanılıp bırakılmalı — saklanacak bir şey değil.
+static Value* indeksYuvasi(const Value& obj, const Value& idx) {
+    if (const auto* lp = std::get_if<std::shared_ptr<ListObj>>(&obj)) {
+        auto& items = (*lp)->items;
+        const auto* i = std::get_if<std::int64_t>(&idx);
+        if (i == nullptr) return nullptr;
+        std::int64_t k = *i;
+        if (k < 0) k += static_cast<std::int64_t>(items.size());
+        if (k < 0 || k >= static_cast<std::int64_t>(items.size())) return nullptr;
+        return &items[static_cast<std::size_t>(k)];
+    }
+    if (const auto* mp = std::get_if<std::shared_ptr<MapObj>>(&obj)) {
+        for (auto& [anahtar, deger] : (*mp)->entries) {
+            if (valueEquals(anahtar, idx)) return &deger;
+        }
+    }
+    return nullptr;
+}
+
 void Interpreter::visit(const AssignStmt& s) {
     // 's = s + <ifade>' hızlı yolu. Şekil tutuyorsa buradan hiç düşülmez, yoksa
     // hiçbir şey değerlendirilmeden aşağıdaki genel yola devam edilir — 'ifade'
@@ -1190,6 +1219,9 @@ void Interpreter::visit(const AssignStmt& s) {
         if (std::holds_alternative<std::shared_ptr<MapObj>>(obj)) {
             const Value anahtar = makeStr(m->name);
             if (s.op != Tok::Assign) {
+                // 'd.k += x': yuvaya doğrudan yazabiliyorsak kopyalamadan büyüt.
+                Value* p = indeksYuvasi(obj, anahtar);
+                if (p != nullptr && yerindeEklendi(p)) return;
                 indeksYaz(obj, anahtar, birlesik(indeksOku(obj, anahtar, s.span)), s.span);
             } else {
                 indeksYaz(obj, anahtar, std::move(deger), s.span);
@@ -1204,6 +1236,11 @@ void Interpreter::visit(const AssignStmt& s) {
         const Value obj = eval(ix->object.get());
         const Value idx = eval(ix->index.get());
         if (s.op != Tok::Assign) {
+            // 'd["k"] += x' / 'liste[i] += x'. Buradan sonra hiçbir kullanıcı
+            // kodu çalışmıyor ('deger' yukarıda değerlendirildi), yuva işaretçisi
+            // bu iki satır boyunca geçerli.
+            Value* p = indeksYuvasi(obj, idx);
+            if (p != nullptr && yerindeEklendi(p)) return;
             const Value eski = indeksOku(obj, idx, s.span);
             indeksYaz(obj, idx, birlesik(eski), s.span);
             return;
