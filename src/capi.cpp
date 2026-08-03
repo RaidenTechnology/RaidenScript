@@ -311,6 +311,21 @@ int rs_call(rs_vm* vm, const char* fn, const double* args, int argc, double* out
 
     if (!tamam) {
         vm->sonHata = taniMetni(cagriTani);
+        // BOŞ TANI YASAK. callGlobal'ın üç başarısızlık yolu da diag'a yazıyor, ama
+        // ölçüldü: gömen taraf (Minecraft köprüsü) BOŞ mesajlı bir hata alabiliyor ve o
+        // durumda hatanın VAR OLDUĞU görülüyor, NE olduğu hiçbir yerde yazmıyor --
+        // /warp zindan her çağrıldığında tam olarak bu oluyordu ve kusur iki gün
+        // teşhissiz kaldı. Boş bir dize döndürmek, host'a "hata var ama söylemeyeceğim"
+        // demek; hangi tanının kaybolduğunu bilmesek bile en azından FONKSİYON ADINI ve
+        // çağrı tarafında kalan tanıyı verebiliriz.
+        if (vm->sonHata.empty()) {
+            vm->sonHata = taniMetni(*vm->diag);
+        }
+        if (vm->sonHata.empty()) {
+            vm->sonHata = std::string("'") + fn
+                    + "' çağrısı başarısız oldu ama yorumlayıcı tanı üretmedi"
+                      " (bu bir RaidenScript kusuru; betiği değil dili işaret ediyor)";
+        }
         return 1;
     }
     if (const auto* sp = std::get_if<rs::Str>(&sonuc)) {
