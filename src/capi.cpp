@@ -59,6 +59,13 @@ struct rs_vm {
 
 namespace {
 
+// Sonuç dize kanalını sıfırlar. İç içe rs_call'da her çıkış yolunda çağrılıyor:
+// içteki çağrının bıraktığı dize, dıştaki çağrının sonucu sanılmasın.
+void sonucKanaliniTemizle(rs_vm* vm) {
+    vm->sonucDize.clear();
+    vm->sonucDizeVar = false;
+}
+
 // Tanı çıktısını metne alır. Renk kodları kapatılır — bu tampon bir terminale
 // değil host'a gidiyor.
 std::string taniMetni(const rs::Diagnostics& d) {
@@ -79,17 +86,46 @@ std::string taniMetni(const rs::Diagnostics& d) {
     return oss.str();
 }
 
-// Geri çağrı boyunca aktif argümanları yayınlar, çıkışta MUTLAKA temizler.
+// Geri çağrı boyunca aktif argümanları yayınlar, çıkışta ÖNCEKİ hâli geri koyar.
 // Host geri çağrısı (özellikle JS/WASM tarafı) istisna fırlatabilir; elle
 // sıfırlamak o yolda dangling bir işaretçi bırakırdı.
+//
+// ⚠️ GERİ ÇAĞRI İÇİNDEN rs_call — İÇ İÇE ÇAĞRI (4 Ağu 2026'da teşhis edildi).
+// Bu kapsam eskiden çıkışta aktifArg'ı NULL'lıyor, dize kanalını da yalnızca
+// GİRİŞTE temizliyordu. İkisi de tek katmanlı bir dünya varsayıyordu; oysa host
+// geri çağrısının içinden rs_call yeniden çağrılabiliyor ve gömen tarafta bu
+// istisna değil KURAL: Minecraft köprüsünde mc.warpIsinla ilkeli oyuncuyu
+// ışınlıyor, ışınlanma anında sunucu PlayerChangedWorldEvent'i basıyor, o olayın
+// dinleyicisi de betiğin dunyaDegisti fonksiyonunu çağırıyor — hepsi DIŞ ilkel
+// hâlâ dönmemişken.
+//
+// İki kusur birden çıkıyordu:
+//   1. İç çağrının son ilkeli dize döndürmüşse donenDizeVar TRUE kalıyor ve dış
+//      ilkelin sayı sonucu köprüde DİZE sanılıyordu. std::move edilmiş tampon da
+//      boş olduğu için betiğe "" gidiyordu: /warp zindan her çağrıldığında
+//      "int() dönüştüremedi: \"\"" — kusur betikte aranıyordu, betikte değildi.
+//   2. İç çağrının kapsamı çıkışta aktifArg'ı NULL'lıyordu; dış ilkel ondan sonra
+//      argümanlarını (rs_arg_str) okuyamaz hâle geliyordu.
+// Çözüm ikisinde de aynı: kapsam bir YIĞIN gibi davransın — girişte önceki hâli
+// saklasın, çıkışta aynen geri koysun.
 struct ArgKapsami {
     rs_vm* vm;
-    ArgKapsami(rs_vm* v, const std::vector<rs::Interpreter::HostArg>& args) : vm(v) {
+    const std::vector<rs::Interpreter::HostArg>* oncekiArg;
+    std::string oncekiDize;
+    bool oncekiDizeVar;
+
+    ArgKapsami(rs_vm* v, const std::vector<rs::Interpreter::HostArg>& args)
+        : vm(v), oncekiArg(v->aktifArg), oncekiDize(std::move(v->donenDize)),
+          oncekiDizeVar(v->donenDizeVar) {
         vm->aktifArg = &args;
         vm->donenDize.clear();
         vm->donenDizeVar = false;
     }
-    ~ArgKapsami() { vm->aktifArg = nullptr; }
+    ~ArgKapsami() {
+        vm->aktifArg = oncekiArg;
+        vm->donenDize = std::move(oncekiDize);
+        vm->donenDizeVar = oncekiDizeVar;
+    }
     ArgKapsami(const ArgKapsami&) = delete;
     ArgKapsami& operator=(const ArgKapsami&) = delete;
 };
@@ -278,9 +314,10 @@ int rs_call(rs_vm* vm, const char* fn, const double* args, int argc, double* out
     }
     vm->sonHata.clear();
     // Dize kanalı çağrı başına kurulur; başarısız ya da sayı dönen bir çağrıdan
-    // sonra bir öncekinin metni okunmamalı.
-    vm->sonucDize.clear();
-    vm->sonucDizeVar = false;
+    // sonra bir öncekinin metni okunmamalı. ⚠️ Bu temizlik TEK BAŞINA yetmiyor —
+    // çağrının İÇİNDEN yapılan bir rs_call kendi dizesini buraya yazıyor, o yüzden
+    // her çıkış yolunda (başarı, başarısızlık, istisna) yeniden temizleniyor.
+    sonucKanaliniTemizle(vm);
 
     std::vector<rs::Value> degerler;
     degerler.reserve(static_cast<std::size_t>(argc));
@@ -302,14 +339,17 @@ int rs_call(rs_vm* vm, const char* fn, const double* args, int argc, double* out
             tamam = vm->interp->callGlobal(fn, degerler, sonuc);
         } catch (const std::exception& ex) {
             vm->sonHata = std::string("gömme sınırını aşan istisna: ") + ex.what();
+            sonucKanaliniTemizle(vm);
             return 1;
         } catch (...) {
             vm->sonHata = "gömme sınırını aşan bilinmeyen istisna";
+            sonucKanaliniTemizle(vm);
             return 1;
         }
     }
 
     if (!tamam) {
+        sonucKanaliniTemizle(vm);
         vm->sonHata = taniMetni(cagriTani);
         // BOŞ TANI YASAK. callGlobal'ın üç başarısızlık yolu da diag'a yazıyor, ama
         // ölçüldü: gömen taraf (Minecraft köprüsü) BOŞ mesajlı bir hata alabiliyor ve o
@@ -328,6 +368,13 @@ int rs_call(rs_vm* vm, const char* fn, const double* args, int argc, double* out
         }
         return 1;
     }
+    // SONUÇ KANALI BURADA DA TEMİZLENİYOR, yalnızca girişte değil. Giriş temizliği
+    // tek katmanlı bir dünyada yeterliydi; iç içe çağrıda değil: bu çağrının içinden
+    // (bir host ilkelinin içinden) yapılan rs_call kendi sonuç dizesini yazıp
+    // bırakıyor ve dıştaki çağrı sayı döndürdüğünde host, rs_result_str ile İÇTEKİ
+    // çağrının dizesini okuyordu. Yukarıdaki ArgKapsami'nin düzelttiği kusurun
+    // kardeşi (aynı sebep: VM'de tek katman varsayan paylaşılan kanal).
+    sonucKanaliniTemizle(vm);
     if (const auto* sp = std::get_if<rs::Str>(&sonuc)) {
         if (*sp != nullptr) {
             vm->sonucDize = **sp;

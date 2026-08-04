@@ -947,6 +947,71 @@ void t25() {
     rs_free(vm2);
 }
 
+// 26 — IC ICE rs_call: host geri cagrisinin ICINDEN VM yeniden cagriliyor.
+//
+// Gercek dunya kaynagi (4 Agu 2026, RaidenMC): mc.warpIsinla ilkeli oyuncuyu
+// isinliyor, isinlanma sunucuda PlayerChangedWorldEvent'i basiyor, o olayin
+// dinleyicisi de betigin baska bir fonksiyonunu cagiriyor -- yani DIS ilkel
+// henuz donmemisken rs_call yeniden giriliyor.
+//
+// Kusur: ictek cagrinin son ilkeli DIZE dondurdugunde dize kanali (donenDizeVar)
+// TRUE kaliyor, dis ilkelin SAYI sonucu da kopruk tarafinda dize saniliyordu.
+// Betige bos dize gidiyor ve "int() donusturemedi: \"\"" olarak patliyordu --
+// hata betikte aranip bulunamiyordu, cunku betikte degildi.
+struct IcIceKayit {
+    rs_vm* vm = nullptr;
+    bool icerdeyiz = false;
+    int icCagriSayisi = 0;
+};
+
+double icIceHost(const char* modul, const char* fn, const double* /*args*/, int /*argc*/,
+                 void* user) {
+    auto* k = static_cast<IcIceKayit*>(user);
+    const std::string ad = fn != nullptr ? fn : "";
+    (void) modul;
+
+    if (ad == "dizeVer") {
+        // Ic cagrinin son ilkeli: DIZE dondururuyor, yani dize kanalini doldurur.
+        rs_return_str(k->vm, "merhaba");
+        return 0.0;
+    }
+    if (ad == "isinla" && !k->icerdeyiz) {
+        // Host, ilkelin ORTASINDA VM'e geri giriyor (olay dinleyicisi gibi).
+        k->icerdeyiz = true;
+        double ic = 0.0;
+        rs_call(k->vm, "dunyaDegisti", nullptr, 0, &ic);
+        ++k->icCagriSayisi;
+        k->icerdeyiz = false;
+    }
+    return 1.0;  // dis ilkelin sonucu SAYI -- betikte int() ile okunuyor
+}
+
+void t26() {
+    rs_vm* vm = rs_new();
+    IcIceKayit kayit;
+    kayit.vm = vm;
+    rs_set_host(vm, icIceHost, &kayit);
+    rs_register(vm, "mc", "isinla");
+    rs_register(vm, "mc", "dizeVer");
+
+    const int e = rs_eval(vm,
+                          "include mc\n"
+                          "fn dunyaDegisti():\n"
+                          "    s = mc.dizeVer()\n"
+                          "    return 0\n"
+                          "\n"
+                          "fn warp():\n"
+                          "    if int(mc.isinla()) != 1:\n"
+                          "        return 0\n"
+                          "    return 7\n",
+                          "t26.rai");
+    double out = -1.0;
+    const int c = rs_call(vm, "warp", nullptr, 0, &out);
+    bildir(e == 0 && c == 0 && kayit.icCagriSayisi == 1 && yakin(out, 7.0),
+           "ic ice rs_call dis ilkelin sayi sonucunu bozmuyor", rs_last_error(vm));
+    rs_free(vm);
+}
+
 int main() {
     std::cout << "RaidenScript C API kosumu\n";
     t1();
@@ -974,6 +1039,7 @@ int main() {
     t23();
     t24();
     t25();
+    t26();
     std::cout << "\ngecen: " << gecen << "  kalan: " << kalan << '\n';
     return kalan == 0 ? 0 : 1;
 }
