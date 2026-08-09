@@ -1099,3 +1099,132 @@ yeşil olması doğru — o gerileme koruması, kırmızıda olması beklenen t2
 65 denetim yeşil, temiz `make` sıfır uyarı, `make DEBUG=1 test` (sanitizer)
 yeşil. Anahtar kelime eklenmedi (29/30), C API imzalarına dokunulmadı.
 Kalan sınırlar: `rs_host_fail` hâlâ yok; tek tırnaklı f-string hâlâ tek satır.
+
+---
+
+## 28 Temmuz 2026 — selfdev döngüsünün kendisi (`3bdb295`, `992f85e`, `674b3e4`)
+
+> Bu kayıt ve altındakiler 9 Ağustos'ta, 11 günlük boşluk kapatılırken commit
+> geçmişinden yazıldı. Turlar sırasında yazılmadı; aşağıdakiler koddan ve commit
+> mesajlarından doğrulanabilir olanlar.
+
+Yukarıdaki dört "selfdev turu"nun altındaki düzenek burada kuruldu: `tools/rsdev.cpp`
+(195 satır) `sys.*` host'unu veriyor, **döngünün kendisi `tools/selfdev.rai`'de yazılı**
+(117 satır) — yani dil, kendi geliştirme çevrimini koşturan ilk gerçek işini burada
+aldı. Ayrıntı `tools/SELFDEV-NOTES.md`'de, burada tekrarlanmıyor.
+
+İki araç hatası aynı gün çıktı ve ikisi de aynı aileden — **yeşil görünen kırmızı**:
+`selfdev-build.cmd` günlüğü iki ayrı yönlendirmeyle açıyordu (yarış), ve blok
+içindeki `exit /b` yutulduğu için **kırık derleme 0 dönüyordu**. Derleme kırıkken
+"geçti" diyen bir döngü, hiç olmayan döngüden kötüdür: turların sonucuna güvenmenin
+şartı önce bunun düzelmesiydi.
+
+---
+
+## 28 Temmuz 2026 — ölçülmemiş sayı kayda girmez (`f7767ac`)
+
+`capi.cpp`'deki bir yorum, kaçan istisnanın derinlik sayacını yediğini **ölçülmüş
+gibi** anlatıyordu: "5.000 kaçıştan sonra güvenli özyineleme 1000'den 937'ye düşüyor,
+50.000'de modül ölüyor."
+
+Ölçüm yapıldığında native'de öyle çıkmadı: 5.000 kaçıştan sonra ulaşılabilen derinlik
+**798'de sabit kaldı**, çünkü yığın çözülürken yıkıcılar çalışıyor ve sayaç geri
+veriliyor. Sızıntı senaryosu yalnızca yıkıcıların atlandığı host'lar için teorik —
+wasm'da ölçülmedi.
+
+Düzeltmenin gerekçesi ortadan kalkmadı, sadece **doğrusuyla değişti**: eski ağaçta
+5.000 çağrının 5.000'i `rs_call`'ın dışına çıkıyordu (`extern "C"` sınırını aşan
+istisna = tanımsız davranış), yenisinde sıfırı çıkıyor. Yorum bu hâliyle yeniden
+yazıldı. Kural: ölçülmemiş bir sayı ne koda ne bu dosyaya yazılır.
+
+---
+
+## 29 Temmuz 2026 — CRLF'li kaynakta boş satır bloğu kapatıyordu (`0dac7c6`)
+
+**Dil kusuru, gerçek bir gömen host'ta yakalandı.** `handleIndentation` boş satır
+kontrolünde `\r` karakterini *içerik* sayıyordu. CRLF satır sonlu bir kaynakta
+fonksiyonun ortasındaki boş satır girintiyi 0'a düşürüp bloğu kapatıyor, sonraki satır
+"beklenmeyen girinti" veriyordu.
+
+**Neden bugüne kadar görülmedi.** `rs.exe` dosyayı Windows'ta metin kipinde açıyor ve
+CRLF okurken LF'e çeviriyor. Kusur yalnızca **gömme yolunda** çıkıyor: JNI ve WASM
+köprülerinde kaynak host'tan dize olarak geliyor, hiçbir çeviri yok. Yani CLI'da
+sorunsuz koşan bir betik, aynı makinede eklentiye konunca reddediliyordu — kusur tam
+olarak böyle görünür oldu. `skipInlineSpace` zaten `\r` atlıyordu ama satır başında
+`handleIndentation` ondan önce koşuyor; sıra oraya yetişmiyordu.
+
+Ders, tek satırlık hâliyle: **CLI'ın sessiz kolaylıkları dilin garantisi değil.**
+Terminalde geçen bir betik, gömüldüğünde aynı betik olmayabilir.
+
+`capi_test` t25 eklendi ve düzeltme geri alınıp testin **gerçekten kırıldığı**
+doğrulandı (67 geçen → 66 geçen, 1 kalan).
+
+---
+
+## 30 Temmuz 2026 — JVM köprüsü: `int` döndüren host ilkeli sessizce 0 (`957255a` → main'de `f07b75b`)
+
+Köprünün en pahalı hatası, çünkü hiçbir yerde ses çıkarmıyordu. `HostFn` `Object`
+döndürüyor, dolayısıyla lambda içindeki `return birInt;` `Integer`'a kutulanıyor;
+oysa `rs_jni.cpp` dönen nesneyi yalnızca `Double` ve `String`'e karşı sınıyor ve
+ikisine de uymayan bir nesnede `double cikti = 0` başlangıç değerini olduğu gibi
+döndürüyor. **Ne derleme hatası ne çalışma zamanı istisnası** — ilkel "çalışıyor",
+ama betiğe her zaman 0 varıyor.
+
+Belirti tipik olarak şöyleydi: 1/2/-1 gibi bir durum kodu döndüren ilkel hep 0
+veriyor, betik son dala düşüp "olmadı" diyor — oysa eylemin kendisi çalışmış.
+Yani hata, yapıldığı yerde değil bir kat yukarıda görünüyor
+(bkz. aynı aile: CLI'da görünmeyen CRLF kusuru).
+
+Çözüm tek yerde: `sayiyaCevir` — köprüden geçen her sayı `Double`'a iniyor,
+`Boolean` 1/0'a, `Character` dizeye. Alternatif (her ilkelde tek tek `(double)`)
+çözüm değil, çünkü **yeni ilkel yazan herkesin bu tuzağı biliyor olmasını** şart
+koşardı.
+
+---
+
+## 4 Ağustos 2026 — `rs_call`: boş hata mesajı ve iç içe çağrıda bozulan dize kanalı (`736c610`, `e6eb885`)
+
+İki gün teşhis edilemeyen bir gömme hatasının iki adımı.
+
+**Adım 1 — teşhis (`736c610`).** Gömen taraf boş mesajlı bir hata alabiliyordu:
+hatanın *var olduğu* görünüyor, *ne olduğu* hiçbir yerde yazmıyor. Java tarafına
+tür + yığın izi eklemek hatanın kaynağını dile kadar daralttı ama mesaj yine boş
+çıktı. `callGlobal`'in üç başarısızlık yolu da tanıya yazdığı hâlde tanı metni boş
+dönebiliyordu. **Boş dize döndürmek, host'a "hata var ama söylemeyeceğim" demektir.**
+Üç kademeli geri çekilme kondu: çağrı tanısı → VM tanısı → fonksiyon adını içeren
+genel mesaj. Bu bir düzeltme değil, hatayı görünür kılma turuydu.
+
+**Adım 2 — asıl kusur (`e6eb885`).** Görünür olur olmaz çıktı: host geri çağrısının
+*içinden* `rs_call` yeniden girildiğinde dize kanalı ve `aktifArg` eziliyordu; betiğe
+varan şey `int() dönüştüremedi: ""` oluyordu. `ArgKapsami` artık kanalı ve aktif argı
+yığın gibi saklayıp geri koyuyor, sonuç kanalı da her çıkış yolunda temizleniyor.
+t26 bu senaryoyu bağladı.
+
+Sıra önemliydi: teşhis adımı olmasa, ikinci hata hâlâ "bazen çalışmıyor" olarak
+duruyor olurdu.
+
+---
+
+## 9 Ağustos 2026 — Depo düzeni: `main` yalnızca dil
+
+**Bu turun asıl bulgusu tek bir hata değil, hataların nereden geldiği.** 28 Temmuz -
+8 Ağustos arasında dil, büyük bir gömen host tarafından sürekli çalıştırıldı (bir
+Paper eklentisi; kaynağı şimdilik kapalı, bu depoda yayımlanmıyor). Yukarıdaki üç
+gömme kusurunun — CRLF, `int`→0, iç içe `rs_call` — **hiçbiri** terminalde
+görünmüyordu; üçü de yalnızca gerçek bir host'un altında ortaya çıktı. Gömülebilirlik
+tezinin sınavı üç host'ta koşmak değilmiş, birinin altında **uzun süre** koşmakmış.
+
+Bu sürede yerelde 227 commit birikti ve bunların 216'sı eklenti tarafındaydı. Karar:
+`main` yalnızca dil, bağlayıcılar ve araçlar; eklenti işi ayrı dalda kalır. main
+`origin/main`'e sarılıp üstüne yalnız 13 dil commit'i ayıklandı; karışık iki commit
+(`0dac7c6`, `957255a`) elle bölündü, eklenti kısımları alınmadı.
+
+Doğrulama: ayıklama sonrası ağacın dil tarafı, ayıklanmamış dalla **birebir aynı**;
+temiz `make` sıfır uyarı; `make test` **68/68** (65'ten).
+
+### Sırada
+
+- `rs_host_fail` hâlâ yok — host'un hata bildirmesinin tek yolu istisna.
+- Tek tırnaklı f-string hâlâ tek satırda kapanmak zorunda.
+- Devlog #5 + Stardance ship güncellemesi (devlog #4'ten beri kayıt yok).
+- `examples/` 30'a tamamlanacak; 11 çalışabilir örnek dışındakiler hâlâ host bekliyor.
