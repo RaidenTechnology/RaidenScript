@@ -113,7 +113,17 @@ void Lexer::handleIndentation() {
     }
 
     // Boş satır veya sadece yorum içeren satır: girinti hiç sayılmaz.
-    if (eof() || peek() == '\n' || peek() == '#') {
+    //
+    // '\r' de boş sayılır: CRLF satır sonlu bir dosyada boş satır "\r\n" olarak
+    // gelir ve buradaki kontrol onu İÇERİK sanıp girintiyi 0'a düşürürdü -- yani
+    // fonksiyonun ortasındaki boş bir satır bloğu kapatırdı. skipInlineSpace zaten
+    // '\r' atlıyor ama o satır başında BURADAN sonra çalışıyor, sıra buraya
+    // yetişmiyordu.
+    //
+    // rs.exe'de hiç görülmedi çünkü Windows'ta dosya metin kipinde açılıyor ve
+    // CRLF okurken LF'e çevriliyor; kusur yalnızca gömme yolunda (JNI/WASM, kaynak
+    // host'tan dize olarak geliyor) ortaya çıkıyor. Gerçek sunucuda böyle yakalandı.
+    if (eof() || peek() == '\n' || peek() == '\r' || peek() == '#') {
         return;
     }
 

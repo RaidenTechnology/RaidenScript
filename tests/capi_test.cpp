@@ -908,6 +908,45 @@ void t24() {
 
 }  // namespace
 
+// 25 — CRLF satir sonlu kaynak: bos satir blogu kapatmamali
+//
+// Gomulu kullanimda kaynak host'tan DIZE olarak geliyor (JNI/WASM), yani dosyayi
+// Windows'ta metin kipinde acmanin CRLF->LF cevirisi devreye girmiyor. Lexer'in
+// girinti islemesi bos satirdaki CR karakterini ICERIK sayiyordu: fonksiyonun
+// ortasindaki bos bir satir girintiyi 0'a dusurup blogu kapatiyordu, ardindan
+// gelen satir "beklenmeyen girinti" veriyordu.
+//
+// Gercek RaidenMC sunucusunda boyle yakalandi: rs.exe ayni dosyayi sorunsuz
+// calistiriyordu (metin kipi CR'yi yutuyor), eklenti ise reddediyordu.
+void t25() {
+    rs_vm* vm = rs_new();
+    const int e = rs_eval(vm,
+                          "fn ucGetir():\r\n"
+                          "    x = 1\r\n"
+                          "\r\n"                // <- bos CRLF satiri, blogun ORTASINDA
+                          "    return x + 2\r\n",
+                          "t25.rai");
+    double out = -1.0;
+    const int c = rs_call(vm, "ucGetir", nullptr, 0, &out);
+    bildir(e == 0 && c == 0 && yakin(out, 3.0),
+           "CRLF kaynakta bos satir blogu kapatmiyor", rs_last_error(vm));
+    rs_free(vm);
+
+    // Sadece bosluk + CR iceren satir da bos sayilmali.
+    rs_vm* vm2 = rs_new();
+    const int e2 = rs_eval(vm2,
+                           "fn dortGetir():\r\n"
+                           "    y = 2\r\n"
+                           "    \r\n"           // <- once bosluk, sonra CR
+                           "    return y + 2\r\n",
+                           "t25b.rai");
+    double out2 = -1.0;
+    const int c2 = rs_call(vm2, "dortGetir", nullptr, 0, &out2);
+    bildir(e2 == 0 && c2 == 0 && yakin(out2, 4.0),
+           "CRLF kaynakta bosluklu bos satir da blogu kapatmiyor", rs_last_error(vm2));
+    rs_free(vm2);
+}
+
 int main() {
     std::cout << "RaidenScript C API kosumu\n";
     t1();
@@ -934,6 +973,7 @@ int main() {
     t22();
     t23();
     t24();
+    t25();
     std::cout << "\ngecen: " << gecen << "  kalan: " << kalan << '\n';
     return kalan == 0 ? 0 : 1;
 }
