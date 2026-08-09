@@ -119,13 +119,39 @@ public final class RaidenScript implements AutoCloseable {
             return null;
         }
         try {
-            return islev.apply(args);
+            return sayiyaCevir(islev.apply(args));
         } catch (Throwable t) {
             System.err.println("RaidenScript: host hatası yutuldu -> " + modul + "." + fn
                                + " : " + t);
             t.printStackTrace();
             return null;
         }
+    }
+
+    /**
+     * Host fonksiyonunun dönüşünü köprünün ANLADIĞI iki tipten birine indirger.
+     *
+     * <p><b>Bu olmadan {@code int} döndüren her ilkel sessizce 0 oluyordu.</b>
+     * {@link HostFn} {@code Object} döndürdüğü için lambda içindeki {@code return birInt;}
+     * ifadesi {@link Integer}'a kutulanıyor; oysa {@code rs_jni.cpp} dönen nesneyi yalnızca
+     * {@code Double} ve {@code String}'e karşı sınıyor ve ikisine de uymayan bir nesnede
+     * {@code double cikti = 0} başlangıç değerini olduğu gibi döndürüyor. Ne derleme hatası
+     * ne çalışma zamanı istisnası: ilkel "çalışıyor" ama betiğe HER ZAMAN 0 varıyor.
+     *
+     * <p>Gerçek hasar: {@code mc.adayaZiyaret} 1/2/-1 yerine hep 0 döndürüyordu ve betik
+     * son dala düşüp "&lt;oyuncu&gt;'in adası yok" diyordu — ışınlanmanın kendisi çalıştığı
+     * hâlde. {@code mc.adaVer} da ada numarasını yutuyordu (herkes "#0").
+     *
+     * <p>Tek tek {@code (double)} yazmak yerine burada, TEK yerde çözülüyor: köprüden geçen
+     * her sayı {@code Double}'a iniyor, {@code boolean} de 1/0'a. Yeni bir ilkel yazan
+     * kimsenin bu tuzağı bilmesi gerekmiyor.
+     */
+    private static Object sayiyaCevir(Object sonuc) {
+        if (sonuc instanceof Double || sonuc instanceof String || sonuc == null) return sonuc;
+        if (sonuc instanceof Number n) return n.doubleValue();
+        if (sonuc instanceof Boolean b) return b ? 1.0 : 0.0;
+        if (sonuc instanceof Character c) return String.valueOf(c);
+        return sonuc;
     }
 
     // --- argüman okuma yardımcıları: betikten gelen değerler Double ya da String ---
