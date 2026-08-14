@@ -11,6 +11,11 @@
   <a href="demo/kapak/kapak.rai">kapak.rai</a>.</em>
 </p>
 
+<p align="center">
+  <b><a href="https://raidentechnology.github.io/raidenscript/">▶ Try it in your browser</a></b> —
+  the same interpreter, compiled to WebAssembly. No install, nothing sent to a server.
+</p>
+
 # RaidenScript
 
 **RaidenScript** (**RS**) is a small embeddable scripting language written from

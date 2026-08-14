@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RaidenScript — Playground</title>
+<meta name="description" content="Run RaidenScript in your browser. The real interpreter, written from scratch in C++20 and compiled to WebAssembly.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230e1015'/%3E%3Ctext x='16' y='23' font-size='19' text-anchor='middle' fill='%2378c8ff' font-family='monospace'%3E%3E%3C/text%3E%3C/svg%3E">
+<style>
+  :root{
+    --bg:#0e1015; --panel:#161922; --line:#252a36; --edge:#2f3646;
+    --fg:#d6dbe6; --dim:#8b93a6; --accent:#78c8ff; --ok:#5cdc86; --err:#ff6f6f; --warn:#ffc85a;
+    --mono:ui-monospace,"Cascadia Mono",Consolas,"DejaVu Sans Mono",monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0; background:var(--bg); color:var(--fg);
+    font:15px/1.55 var(--mono);
+    display:flex; flex-direction:column;
+  }
+  header{
+    padding:14px 20px; border-bottom:1px solid var(--line);
+    display:flex; align-items:baseline; gap:14px; flex-wrap:wrap;
+  }
+  h1{font-size:17px; margin:0; letter-spacing:.3px}
+  h1 span{color:var(--accent)}
+  .tag{color:var(--dim); font-size:13px}
+  .spacer{flex:1}
+  header a{color:var(--dim); text-decoration:none; font-size:13px; border-bottom:1px dotted var(--edge)}
+  header a:hover{color:var(--accent); border-bottom-color:var(--accent)}
+
+  .bar{
+    padding:9px 20px; border-bottom:1px solid var(--line);
+    display:flex; gap:8px; align-items:center; flex-wrap:wrap;
+  }
+  .bar b{color:var(--dim); font-weight:400; font-size:13px; margin-right:4px}
+  .chip{
+    background:var(--panel); color:var(--fg); border:1px solid var(--edge);
+    border-radius:6px; padding:4px 11px; font:13px var(--mono); cursor:pointer;
+  }
+  .chip:hover{border-color:var(--accent); color:var(--accent)}
+  .chip[aria-pressed="true"]{border-color:var(--accent); color:var(--accent); background:#12202c}
+
+  main{flex:1; display:grid; grid-template-columns:1fr 1fr; min-height:0}
+  section{display:flex; flex-direction:column; min-width:0; min-height:0}
+  section + section{border-left:1px solid var(--line)}
+  .head{
+    padding:7px 16px; font-size:12px; color:var(--dim);
+    border-bottom:1px solid var(--line); display:flex; align-items:center; gap:10px;
+  }
+  .head .spacer{flex:1}
+  #run{
+    background:#12202c; color:var(--accent); border:1px solid var(--accent);
+    border-radius:6px; padding:3px 14px; font:13px var(--mono); cursor:pointer;
+  }
+  #run:hover{background:#172b3a}
+  #run:disabled{opacity:.5; cursor:default; background:var(--panel); color:var(--dim); border-color:var(--edge)}
+  kbd{
+    border:1px solid var(--edge); border-bottom-width:2px; border-radius:4px;
+    padding:0 5px; font-size:11px; color:var(--dim);
+  }
+  #code{
+    flex:1; width:100%; resize:none; border:0; outline:0; padding:16px 18px;
+    background:transparent; color:var(--fg); font:14.5px/1.6 var(--mono);
+    tab-size:4; white-space:pre; overflow:auto;
+  }
+  #out{
+    flex:1; margin:0; padding:16px 18px; overflow:auto;
+    font:14px/1.6 var(--mono); white-space:pre-wrap; word-break:break-word;
+  }
+  #out .e{color:var(--err)}
+  #out .m{color:var(--dim)}
+  #out .g{color:var(--ok)}
+  footer{
+    padding:8px 20px; border-top:1px solid var(--line);
+    color:var(--dim); font-size:12px; display:flex; gap:16px; flex-wrap:wrap;
+  }
+  footer .k{color:var(--fg)}
+  @media (max-width:840px){
+    main{grid-template-columns:1fr; grid-template-rows:1fr 1fr}
+    section + section{border-left:0; border-top:1px solid var(--line)}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1><span>&gt;</span> RaidenScript</h1>
+  <div class="tag">an embeddable scripting language, written from scratch in C++20</div>
+  <div class="spacer"></div>
+  <a href="https://github.com/RaidenTechnology/raidenscript">source on GitHub</a>
+</header>
+
+<div class="bar">
+  <b>examples</b>
+  <button class="chip" data-ex="0" aria-pressed="true">basics</button>
+  <button class="chip" data-ex="1">functions</button>
+  <button class="chip" data-ex="2">sorting</button>
+  <button class="chip" data-ex="3">diagnostics</button>
+</div>
+
+<main>
+  <section>
+    <div class="head">
+      program.rai
+      <div class="spacer"></div>
+      <kbd>Ctrl</kbd>+<kbd>Enter</kbd>
+      <button id="run" disabled>Run</button>
+    </div>
+    <textarea id="code" spellcheck="false" autocomplete="off"></textarea>
+  </section>
+  <section>
+    <div class="head">output</div>
+    <pre id="out"><span class="m">loading the interpreter…</span></pre>
+  </section>
+</main>
+
+<footer>
+  <div>This page runs the <span class="k">real interpreter</span> — the same C++20 sources, compiled to WebAssembly through the C API.</div>
+  <div>Nothing is sent to a server.</div>
+  <div>Diagnostics are in Turkish for now; English messages are on the roadmap.</div>
+</footer>
+
+<script src="lib/raidenscript.js"></script>
+<script src="lib/rs-host.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  var EXAMPLES = [
+// 0 — basics
+'# Variables, types, string interpolation\n' +
+'\n' +
+'ad = "Raiden"\n' +
+'hp: int = 100\n' +
+'oran = 0.75\n' +
+'\n' +
+'print(f"{ad} sahaya indi, can: {hp}")\n' +
+'print(f"oran: {oran}")\n' +
+'\n' +
+'# Truthiness: ONLY nil and false are falsy.\n' +
+'# 0 and "" are TRUE — the classic if-count bug dies at the root.\n' +
+'sayac = 0\n' +
+'if sayac:\n' +
+'    print("0 is truthy here, so this line runs")\n' +
+'\n' +
+'for i in 1..4:\n' +
+'    print(f"tur {i}")\n',
+
+// 1 — functions
+'# Functions, defaults, recursion, arrow functions\n' +
+'\n' +
+'fn selamla(ad):\n' +
+'    return f"Merhaba {ad}"\n' +
+'\n' +
+'fn faktoriyel(n: int) -> int:\n' +
+'    if n <= 1:\n' +
+'        return 1\n' +
+'    return n * faktoriyel(n - 1)\n' +
+'\n' +
+'kare = (x) => x * x\n' +
+'topla = (a, b) => a + b\n' +
+'\n' +
+'print(selamla("dünya"))\n' +
+'print(faktoriyel(10))\n' +
+'print(kare(7))\n' +
+'print(topla(3, 4))\n',
+
+// 2 — sorting
+'# Bubble sort, written out by hand to feel the loop ergonomics\n' +
+'\n' +
+'fn kabarcikSirala(liste: list[int]) -> list[int]:\n' +
+'    a = liste.copy()\n' +
+'    n = a.len()\n' +
+'    for i in 0..n:\n' +
+'        for j in 0..(n - i - 1):\n' +
+'            if a[j] > a[j + 1]:\n' +
+'                gecici = a[j]\n' +
+'                a[j] = a[j + 1]\n' +
+'                a[j + 1] = gecici\n' +
+'    return a\n' +
+'\n' +
+'print(kabarcikSirala([5, 2, 9, 1, 7, 3]))\n',
+
+// 3 — diagnostics
+'# Diagnostics were built BEFORE the lexer. Every error carries a line,\n' +
+'# a column, the source excerpt, a caret and a hint. Press Run to see one.\n' +
+'\n' +
+'acik = true\n' +
+'\n' +
+'if !acik:\n' +
+'    print("this never parses")\n'
+  ];
+
+  var $code = document.getElementById('code');
+  var $out  = document.getElementById('out');
+  var $run  = document.getElementById('run');
+  var chips = [].slice.call(document.querySelectorAll('.chip'));
+
+  var host = null;
+  var sink = null;          // active output collector
+
+  function esc(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+  function show(html) { $out.innerHTML = html; $out.scrollTop = 0; }
+
+  chips.forEach(function (c) {
+    c.addEventListener('click', function () {
+      chips.forEach(function (o) { o.setAttribute('aria-pressed', o === c ? 'true' : 'false'); });
+      $code.value = EXAMPLES[+c.dataset.ex];
+      $code.focus();
+    });
+  });
+  $code.value = EXAMPLES[0];
+
+  function run() {
+    if (!host) return;
+    var src = $code.value;
+    var lines = [];
+    sink = lines;
+    var t0 = performance.now();
+    var vm = null, hata = null;
+
+    try {
+      // One VM per run: the C API deliberately accepts a single rs_eval per VM.
+      vm = host.open({});
+      vm.eval(src, 'program.rai');
+    } catch (e) {
+      hata = (e && e.message) ? e.message : String(e);
+    } finally {
+      if (vm) { try { vm.close(); } catch (e2) {} }
+      sink = null;
+    }
+
+    var ms = Math.round(performance.now() - t0);
+    var html = lines.map(function (l) { return esc(l); }).join('\n');
+
+    if (hata) {
+      html += (html ? '\n\n' : '') + '<span class="e">' + esc(hata.replace(/\s+$/, '')) + '</span>';
+    }
+    if (!html) {
+      html = '<span class="m">(no output)</span>';
+    }
+    html += '\n\n<span class="m">— ' + (hata ? 'stopped' : 'finished') + ' in ' + ms + ' ms</span>';
+    show(html);
+  }
+
+  $run.addEventListener('click', run);
+  document.addEventListener('keydown', function (e) {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); run(); }
+  });
+
+  RaidenScriptHost.create({
+    moduleConfig: {
+      print:    function (t) { if (sink) sink.push(t); },
+      printErr: function (t) { if (sink) sink.push(t); }
+    }
+  }).then(function (h) {
+    host = h;
+    $run.disabled = false;
+    show('<span class="g">interpreter ready.</span>\n<span class="m">press Run (or Ctrl+Enter).</span>');
+  }).catch(function (e) {
+    show('<span class="e">could not load the interpreter: ' + esc(e && e.message ? e.message : e) + '</span>');
+  });
+})();
+</script>
+</body>
+</html>
