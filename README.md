@@ -444,15 +444,9 @@ fn onCommand():
 
 ## Repository layout
 
->  [`SPEC.md`](SPEC.md) is the language definition: grammar, design decisions and the reasoning behind them.
-
->  [`WORKLOG.md`](WORKLOG.md) is the development log, round by round, including every bug I found.
-
 >  [`src/`](src/) is the implementation in C++20. [`bindings/`](bindings/) holds the host bridges, `js/` for the browser and `jvm/` for JNI.
   
 >  [`examples/`](examples/) holds the 16 example programs that also serve as the regression suite, and [`demo/`](demo/) holds four working applications.
-
->  `SPEC.md` and `WORKLOG.md` are written in Turkish, because they are working documents and the code, the comments and this README are the parts meant for everyone.
 
 ## Naming
 > The full name is RaidenScript, the short name is RS, the command is `rai` and the extension is `.rai`. It comes from Raiden, and also from 雷, thunder.
@@ -464,3 +458,4 @@ fn onCommand():
 >  MIT, see [LICENSE](LICENSE). The RaidenScript name and the Raiden Technology brand are not covered by it.
 
 >  Built by [Raiden Technology](https://github.com/RaidenTechnology).
+
