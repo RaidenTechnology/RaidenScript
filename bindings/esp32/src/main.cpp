@@ -24,7 +24,29 @@ extern "C" {
 // olcumun kendisi o sinira takilmamali.
 static const uint32_t GOREV_YIGIN = 40 * 1024;
 
-static double host(const char*, const char*, const double*, int, void*) { return 0; }
+// Gercek ilkeller raiden_host.cpp icinde.
+extern double raidenHost(const char* modul, const char* fn, const double* args, int argc, void* user);
+extern void raidenIlkelleriKaydet(rs_vm* vm);
+
+// Karta gomulu ornek betik. Ileride bu, seri porttan gelen ya da dosya
+// sisteminden okunan .rai ile degisecek - simdilik ucu uca calistigini gormek icin.
+static const char* GOMULU_BETIK =
+    "include pin\n"
+    "include sure\n"
+    "include seri\n"
+    "\n"
+    "LED = 2\n"
+    "\n"
+    "fn kur():\n"
+    "    seri.baslat(115200)\n"
+    "    pin.mod(LED, pin.CIKIS)\n"
+    "    return 0\n"
+    "\n"
+    "fn dongu(sayac):\n"
+    "    pin.yaz(LED, sayac % 2)\n"
+    "    seri.satir(f\"rai tur {sayac}, calisma {sure.simdi()} ms\")\n"
+    "    sure.bekle(500)\n"
+    "    return sayac + 1\n";
 
 static void satir() { Serial.println(F("--------------------------------------------------")); }
 
@@ -66,7 +88,8 @@ static void olcum(void*) {
   yaz("heap - bos VM sonrasi", h1, "bayt");
   yaz("  bos VM maliyeti", h0 - h1, "bayt");
 
-  rs_set_host(vm, host, nullptr);
+  rs_set_host(vm, raidenHost, vm);
+  raidenIlkelleriKaydet(vm);
   uint32_t t0 = millis();
   int hata = rs_eval(vm, BETIK, "olcum.rai");
   uint32_t tEval = millis() - t0;
@@ -106,10 +129,41 @@ static void olcum(void*) {
   vTaskDelete(nullptr);
 }
 
+// Olcum bittikten sonra: gomulu betigi yukle ve dongusunu kostur.
+// Burasi firmware'in cekirdegi - IDE'den gelen betik de ayni yoldan gececek.
+static void betikKos(void*) {
+  rs_vm* vm = rs_new();
+  if (!vm) { Serial.println(F("VM acilamadi")); vTaskDelete(nullptr); return; }
+  rs_set_host(vm, raidenHost, vm);
+  raidenIlkelleriKaydet(vm);
+  rs_set_max_depth(vm, 64);          // 40 KB yigin icin olculmus degeri buraya yazacagiz
+  if (rs_eval(vm, GOMULU_BETIK, "gomulu.rai")) {
+    Serial.printf("betik hatasi: %s\n", rs_last_error(vm));
+    rs_free(vm);
+    vTaskDelete(nullptr);
+    return;
+  }
+  double sonuc = 0;
+  rs_call(vm, "kur", nullptr, 0, &sonuc);
+  double sayac = 0;
+  while (true) {
+    double arg = sayac;
+    if (rs_call(vm, "dongu", &arg, 1, &sonuc)) {
+      Serial.printf("dongu hatasi: %s\n", rs_last_error(vm));
+      break;
+    }
+    sayac = sonuc;
+  }
+  rs_free(vm);
+  vTaskDelete(nullptr);
+}
+
 void setup() {
   Serial.begin(115200);
   delay(2000);
   xTaskCreate(olcum, "rs_olcum", GOREV_YIGIN, nullptr, 5, nullptr);
+  delay(50);
+  xTaskCreate(betikKos, "rs_betik", GOREV_YIGIN, nullptr, 4, nullptr);
 }
 
 void loop() { delay(1000); }

@@ -58,3 +58,36 @@ Kart bagliyken:
 
 `esp32s3` (genel devkit), `deneyapkartv2`, `deneyapkart1Av2`, `esp32` (duz ESP32) ve
 `esp32s3_bos` (yorumlayicisiz kiyas tabani).
+
+## Ilkeller yazildi (24 Agu 2026) - dil karta dokundu
+
+`raiden_host.cpp` uc modul aciyor. Sinir sozlesmesi degismedi: sayilar `args[]`
+icinde, metin `rs_arg_str` yan kanalindan. WASM ve JNI koprulerindeki kalibin aynisi.
+
+    pin.mod(bacak, yon)      pin.GIRIS / pin.CIKIS / pin.GIRIS_YUKARI
+    pin.yaz(bacak, deger)    pin.oku(bacak)
+    pin.analogOku(bacak)     pin.pwm(bacak, 0.0..1.0)
+
+    sure.bekle(ms)           sure.mikroBekle(us)      sure.simdi()
+
+    seri.baslat(hiz)         seri.yaz(x)    seri.satir(x)    seri.varMi()
+
+`main.cpp` icinde gomulu bir ornek betik var ve firmware onu kosuyor: `kur()` bir
+kez, `dongu(sayac)` sonsuz. LED yanip soner, her turda seri porta satir duser.
+IDE'den gelen betik de ayni yoldan gececek - degisen tek sey kaynagin nereden
+okundugu olacak.
+
+**Olcum, ilkeller eklendikten sonra:** flash 802.569 bayt (onceki 772.109),
+statik RAM 27.128 bayt (onceki 26.120). Yani uc modulun bedeli **30 KB flash ve
+1 KB RAM**. Yorumlayicinin kendi payi degismedi.
+
+⚠️ `rs_set_max_depth(vm, 64)` simdilik tahmin; gercek deger kart baglaninca
+olculecek ve buraya yazilacak.
+
+## Kurulum sozlesmesi
+
+`rs_register` cagrilari `rs_eval`den ONCE yapilmali - `include pin` satiri eval
+sirasinda cozuluyor. `raidenIlkelleriKaydet(vm)` bunu tek yerde topluyor.
+
+⚠️ Geri cagriya VM isaretcisi gelmiyor; metin kanali icin gerekli oldugundan
+`rs_set_host(vm, raidenHost, vm)` diyerek VM'i `user` alanindan geciriyoruz.
