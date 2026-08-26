@@ -455,7 +455,7 @@ fn onCommand():
 
 ## License
 
->  MIT, see [LICENSE](LICENSE). The RaidenScript name and the Raiden Technology brand are not covered by it.
+>  MIT, see [LICENSE](LICENSE). The RaidenScript name and the Raiden Technology brand are not covered by it — see [NOTICE.md](NOTICE.md).
 
 >  Built by [Raiden Technology](https://github.com/RaidenTechnology).
 
