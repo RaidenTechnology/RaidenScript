@@ -23,8 +23,8 @@
 >  You need a C++20 compiler and `make`. On Windows I develop this with [w64devkit](https://github.com/skeeto/w64devkit), gcc 16 and make 4.4, which is one folder and no installer.
 
 ```bash
-git clone https://github.com/RaidenTechnology/raidenscript
-cd raidenscript
+git clone https://github.com/RaidenTechnology/RaidenScript
+cd RaidenScript
 make                 # -> build/rs.exe
 make test            # C API test suite
 make install         # optional: installs the `rai` command
