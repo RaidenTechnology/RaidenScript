@@ -1,8 +1,8 @@
-# RAIDEN PARÇA — RaidenScript ile animasyonlu mağaza
+# RAIDEN PARÇA: RaidenScript ile animasyonlu mağaza
 
 Faz 5 `web` bağlayıcısının kanıtı: bir bilgisayar bileşenleri mağazası. Katalog,
 fiyat biçimleme, indirim, stok, filtre, sıralama, sepet matematiği, kargo eşiği,
-sistem kurucusunun uyumluluk kuralları **ve hangi animasyonun ne zaman oynayacağı**
+sistem kurucusunun uyumluluk kuralları ve hangi animasyonun ne zaman oynayacağı
 tek bir `.rai` dosyasında.
 
 ## Çalıştırma
@@ -15,7 +15,7 @@ Sonra `http://localhost:8801/demo/site/` adresini aç. (`.wasm` için doğru MIM
 gerekiyorsa depo kökündeki sunucu betiğini kullan.) Yükleme bitince konsola ölçüm
 düşüyor: derleme süresi, kurulum süresi, düğüm sayısı, host hatası sayısı.
 
-Önce `make wasm` çalıştırılmış olmalı — sayfa `dist/raidenscript.js` dosyasını
+Önce `make wasm` çalıştırılmış olmalı, çünkü sayfa `dist/raidenscript.js` dosyasını
 doğrudan yüklüyor.
 
 ## Sınır nerede?
@@ -32,7 +32,7 @@ sürümlerle değiştir, `magaza.rai` tek satır değişmeden çalışsın.
 
 ## Animasyon nasıl çalışıyor
 
-Betik **kare başına stil yazmıyor**. Zaman çizelgesini bir kez bildiriyor:
+Betik kare başına stil yazmıyor. Zaman çizelgesini bir kez bildiriyor:
 
 ```python
 web.zaman("yukselt")
@@ -48,13 +48,13 @@ sonra oynatmayı devrediyor:
 web.oynat(id, "yukselt", 620, "cubic-bezier(.16,1,.3,1)", sira * 55, 1)
 ```
 
-20 kart için sınır **20 kez** geçiliyor (~0.04 ms); animasyonun kendisi
+20 kart için sınır 20 kez geçiliyor (~0.04 ms); animasyonun kendisi
 tarayıcıda, compositor iş parçacığında koşuyor. Kare döngüsü kurulsaydı aynı iş
 saniyede 60 kez, 1200 çağrıyla yapılırdı ve betik yavaşladığında animasyon
 takılırdı.
 
 Kaydırmaya bağlı olanlar (`web.kaydirmaBagla`, `web.sayfaBagla`) `ViewTimeline` /
-`ScrollTimeline` kullanıyor — orada da betik hiç çalışmıyor.
+`ScrollTimeline` kullanıyor. Orada da betik hiç çalışmıyor.
 
 ## Ölçüm (yerel, Chrome)
 
@@ -66,13 +66,13 @@ host hatası        0
 
 ## Bu demoda yakalanan hatalar
 
-1. **Sınırda daraltma:** host'tan gelen her sayı `double`. `URUNLER[u]` kayan
-   noktalı indisi kabul etmiyor — "Sepete ekle" düğmesi sessizce değil, açık bir
-   tanı basarak çalışmıyordu. Olay girişlerinde `int(...)` zorunlu.
-2. **`inherits: false` + `::after`:** sayaç animasyonu `--sayi`'yi elemana
+1. Sınırda daraltma: host'tan gelen her sayı `double`. `URUNLER[u]` kayan
+   noktalı indisi kabul etmiyor, o yüzden "Sepete ekle" düğmesi çalışmıyordu.
+   En azından sessiz kalmayıp açık bir tanı basıyordu. Olay girişlerinde `int(...)` zorunlu.
+2. `inherits: false` + `::after`: sayaç animasyonu `--sayi`'yi elemana
    yazıyor ama `counter()` `::after`'da okunuyor; kalıtım kapalıyken pseudo-eleman
    değeri göremiyor ve 0'da kalıyor. `inherits: true` şart.
-3. **Türkçe büyük harf tuzağı:** sayfa `lang="tr"` iken CSS `text-transform:
+3. Türkçe büyük harf tuzağı: sayfa `lang="tr"` iken CSS `text-transform:
    uppercase` "Raiden"i "RAİDEN" yapıyor. Marka adlarına `lang="en"` verildi.
-4. **Türkçe yüzde eki:** "%66'sı", "%88'i", "%78'i" — son rakamın okunuşuna göre
+4. Türkçe yüzde eki: "%66'sı", "%88'i", "%78'i" son rakamın okunuşuna göre
    değişiyor. Tek biçimli ek yanlış yazım üretiyor; tablo betikte.

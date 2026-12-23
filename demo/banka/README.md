@@ -1,4 +1,4 @@
-# RAIDEN BANK — tarayıcıda RaidenScript
+# RAIDEN BANK, tarayıcıda RaidenScript
 
 > Bir internet bankacılığı arayüzü. Bankacılığın tamamı [`banka.rai`](banka.rai)
 > içinde çalışıyor; JavaScript yalnızca DOM'a çiziyor.
@@ -12,7 +12,7 @@ make wasm
 python -m http.server 8801     
 ```
 
-> Sonra <http://localhost:8801/demo/banka/> — demo PIN `8419`.
+> Sonra <http://localhost:8801/demo/banka/> adresini aç. Demo PIN `8419`.
 
 > `file://` ile açılmaz: `banka.rai` fetch ile okunuyor ve `.wasm` bir HTTP
 sunucusu ister.
@@ -20,14 +20,14 @@ sunucusu ister.
 ## İş bölümü
 
 
-> **banka.rai**  Hesaplar, bakiyeler, IBAN mod-97 doğrulaması, para aritmetiği ve biçimlendirme, transfer kuralları (günlük limit, EFT ücreti, para birimi, aynı hesap), hesap hareketleri, bileşik faiz projeksiyonu, PIN denemesi ve blokaj, **ekrandaki her metin** 
+> `banka.rai`: Hesaplar, bakiyeler, IBAN mod-97 doğrulaması, para aritmetiği ve biçimlendirme, transfer kuralları (günlük limit, EFT ücreti, para birimi, aynı hesap), hesap hareketleri, bileşik faiz projeksiyonu, PIN denemesi ve blokaj, bir de ekrandaki her metin.
 
 
-> **app.js**  `document.createElement`. Tek bir bankacılık kuralı yok. |
+> `app.js`: `document.createElement`. Tek bir bankacılık kuralı yok.
 
 > Sınama şu: `app.js` yerine terminale yazan bir sürüm koyarsan `banka.rai`
-> değişmeden çalışır — nitekim [`examples/16-banka-arayuzu.rai`](../../examples/16-banka-arayuzu.rai)
-> aynı çekirdeği çizgi karakterleriyle çiziyor ve **aynı sayıları** üretiyor.
+> değişmeden çalışır. [`examples/16-banka-arayuzu.rai`](../../examples/16-banka-arayuzu.rai)
+> aynı çekirdeği çizgi karakterleriyle çiziyor ve aynı sayıları üretiyor.
 
 ## Host arayüzü (9 ilkel)
 
@@ -44,7 +44,7 @@ ui.durum(tur, baslik, satir)        >           bildirim
 ui.girdi(alan) -> str                >          form değerini OKU
 ```
 
-> Hepsi çizim ilkelidir. `ui.transferYap` diye bir şey yok — o kural betikte.
+> Hepsi çizim ilkelidir. `ui.transferYap` diye bir şey yok, o kural betikte.
 
 ## Dize kanalı
 
@@ -52,14 +52,14 @@ ui.girdi(alan) -> str                >          form değerini OKU
 > `args[]` dizisinden geçer. Dizeler sayının içine sıkıştırılmaz, yanında ayrı
 > bir kanalda taşınır (`rs_arg_str` / `rs_return_str`).
 
-> Metin host'tan betiğe **çekilir**, itilmez:
+> Betik metni host'tan kendisi çeker, host ona itmez:
 
 ```
 betik:  iban = ui.girdi("iban")
 host :  girdi: (alan) => document.getElementById('alan_' + alan).value
 ```
 
-> JS tarafında bu tamamen görünmez — host fonksiyonu sıradan JS dizesi alır ve
+> JS tarafında bu hiç görünmez: host fonksiyonu sıradan JS dizesi alır ve
 > döndürür; dönüş `string` ise köprü `rs_return_str`'e çevirir.
 
 ## Denenecekler
@@ -75,7 +75,7 @@ host :  girdi: (alan) => document.getElementById('alan_' + alan).value
 
 > Birikim hesabından 60.000 | Günlük limit 50.000'i aşar |
 
-> `TR26 0006 1005 1978 6457 8413 55` | TRY hesaptan USD hesaba — reddedilir |
+> `TR26 0006 1005 1978 6457 8413 55` | TRY hesaptan USD hesaba, reddedilir |
 
 > Tutara `abc` yaz | Hangi karakterin bozuk olduğu söylenir |
 

@@ -11,17 +11,17 @@ code --install-extension raidenscript-0.1.0.vsix --force
 
 Sonra VS Code'da **Developer: Reload Window** (Ctrl+Shift+P).
 
-Klasörü elle `~/.vscode/extensions/` içine kopyalamak **çalışmaz** — VS Code 1.74'ten
+Klasörü elle `~/.vscode/extensions/` içine kopyalamak çalışmaz, çünkü VS Code 1.74'ten
 beri kurulu eklentileri `extensions.json` kaydından okuyor, klasörü taramıyor.
 
 ## İçerik
 
 | | |
 |---|---|
-| Dilbilgisi | `syntaxes/raidenscript.tmLanguage.json` — 29 anahtar kelime, f-string içi ifadeler, ham dizeler, `view` etiketleri |
-| Girinti | `language-configuration.json` — `:` sonrası artır, `return`/`break` sonrası azalt, offside katlama |
-| Tanımlayıcılar | UTF-8 harf kabul edilir (SPEC 2.2) — `değer`, `çarpan`, `ölçüm` doğru renklenir |
-| İkon | `icons/rai.png` — Seti gibi dil ikonu destekleyen temalar dosya ağacında gösterir |
+| Dilbilgisi | `syntaxes/raidenscript.tmLanguage.json`: 29 anahtar kelime, f-string içi ifadeler, ham dizeler, `view` etiketleri |
+| Girinti | `language-configuration.json`: `:` sonrası artır, `return`/`break` sonrası azalt, offside katlama |
+| Tanımlayıcılar | UTF-8 harf kabul edilir (SPEC 2.2); `değer`, `çarpan`, `ölçüm` doğru renklenir |
+| İkon | `icons/rai.png`; Seti gibi dil ikonu destekleyen temalar dosya ağacında gösterir |
 
 ## Sözdizimi renkleri neye bağlanır
 
@@ -37,4 +37,4 @@ Renkler doğrudan kodlanmaz; temanın kendi renklerine bağlanan TextMate kapsam
 | `support.function.builtin` | prelude: `print` `len` `type` `range` `assert` `Error` |
 | `constant.language` | `true` `false` `nil` |
 | `variable.language` | `self` `super` |
-| `string.quoted.interpolated` | `f"..."` — içindeki `{ }` ifadeleri ayrıca renklenir |
+| `string.quoted.interpolated` | `f"..."`, içindeki `{ }` ifadeleri ayrıca renklenir |

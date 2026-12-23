@@ -94,7 +94,7 @@ rai --help         >
 DEVELOPMENT:
 rai tokens <file.rai>  >  token dump
 rai ast <file.rai>     > syntax tree dump
-rai coz <file.rai>     >  name resolution only — a fast syntax/name check
+rai coz <file.rai>     >  name resolution only, a fast syntax/name check
 rai tani <file.rai>    >  show the diagnostics engine on a file
 ```
 
@@ -139,8 +139,8 @@ s.split(",")
 s.replaceAll(",", "-")  
 s.contains("b")        
 s.indexOf("b")         
-s[0]                    — 
-len(s)                    — 
+s[0]
+len(s)
 ```
 
 ### 4.4 Collections
@@ -455,7 +455,7 @@ fn onCommand():
 
 ## License
 
->  MIT, see [LICENSE](LICENSE). The RaidenScript name and the Raiden Technology brand are not covered by it — see [NOTICE.md](NOTICE.md).
+>  MIT, see [LICENSE](LICENSE). The RaidenScript name and the Raiden Technology brand are not covered by it. [NOTICE.md](NOTICE.md) has the details.
 
 >  Built by [Raiden Technology](https://github.com/RaidenTechnology).
 

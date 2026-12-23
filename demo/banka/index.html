@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>RAIDEN BANK — a RaidenScript demo</title>
+<title>RAIDEN BANK, a RaidenScript demo</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -31,7 +31,7 @@
 
     <p class="ipucu soluk">
       Branch <span id="subeKodu">—</span> · Customer <span id="musteriNo">—</span><br>
-      Demo PIN: <code>8419</code> — get it wrong and the script counts your remaining attempts.
+      Demo PIN: <code>8419</code>. Get it wrong and the script counts your remaining attempts.
     </p>
   </form>
 </section>
@@ -90,7 +90,7 @@
           <label class="alan">
             <span>Amount</span>
             <input type="text" id="alan_tutar" placeholder="2,500.00" autocomplete="off">
-            <small class="ipucu soluk">Comma or dot, either works — the script reads both.</small>
+            <small class="ipucu soluk">Comma or dot, either works. The script reads both.</small>
           </label>
 
           <label class="alan">
@@ -104,11 +104,11 @@
         <details class="deneme">
           <summary>Denenecek senaryolar</summary>
           <ul>
-            <li><b>Successful transfer:</b> <code>TR91 0006 2001 1978 6457 8414 26</code> — same bank, no fee</li>
-            <li><b>Wire fee:</b> <code>TR56 0011 1000 0000 0102 0304 05</code> — another bank, 15.50 is charged</li>
-            <li><b>Invalid IBAN:</b> change the last digit above — mod-97 will not match</li>
+            <li><b>Successful transfer:</b> <code>TR91 0006 2001 1978 6457 8414 26</code>, same bank, no fee</li>
+            <li><b>Wire fee:</b> <code>TR56 0011 1000 0000 0102 0304 05</code>, another bank, 15.50 is charged</li>
+            <li><b>Invalid IBAN:</b> change the last digit above and mod-97 will not match</li>
             <li><b>Insufficient funds:</b> enter an amount larger than the balance</li>
-            <li><b>Daily limit:</b> pick the savings account and send 60,000 — the limit is 50,000</li>
+            <li><b>Daily limit:</b> pick the savings account and send 60,000; the limit is 50,000</li>
             <li><b>Currency:</b> <code>TR26 0006 1005 1978 6457 8413 55</code> — TRY'den USD hesaba</li>
           </ul>
         </details>
