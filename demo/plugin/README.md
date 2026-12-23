@@ -1,85 +1,62 @@
-# RaidenEnderChest: kuralları RaidenScript'te olan bir Paper plugin'i
+# RaidenSistem: kuralları RaidenScript'te olan bir Paper plugin'i
 
-> Faz 6'nın (JVM köprüsü) kanıtı. Ender sandığı plugin'i: `/ec`, `/ec <oyuncu>`,
-> `/ec yenile`. İzinler, bekleme süresi, her mesajın metni ve rengi, ses ve
-> parçacık seçimi, hedefin bilgilendirilmesi, hepsi `enderchest.rai` içinde.
+> Faz 6'nın (JVM köprüsü) kanıtı. Paper 1.21 için iki sistem var: ender sandığı
+> (`/ec`, `/ec <oyuncu>`) ve 16 büyülük bir büyü masası (`/buyu`). İzin kontrolü,
+> bekleme süresi, büyülerin bedeli ve çakışmaları, mesajların metni ve rengi, ses
+> ve parçacık seçimi `sistem.rai` içinde.
 
 ## Sınır nerede?
 
+| Dosya | Ne yapıyor |
+|---|---|
+| `src/main/resources/sistem.rai` | Plugin'in oyun kuralları |
+| `McBaglayici.java` | `mc.*` ilkelleri (39 tane). Kural yok, "şu oyuncuya şu metni yaz" düzeyinde işler |
+| `SistemPlugin.java` | DLL'i kurar, VM'i açar, betiği yükler, komutları ve arayüz olaylarını iletir |
+| `bindings/jvm/rs_jni.cpp` | capi.h ↔ JNI. Dil çekirdeğine dokunmaz |
+| `bindings/jvm/java/.../RaidenScript.java` | Köprünün Java yüzü, `rs-host.js`'in karşılığı |
 
-> `src/main/resources/enderchest.rai` | Plugin'in tüm kuralları |
-> `McBaglayici.java` | `mc.*` ilkelleri (14 tane). Kural yok, sadece "şu oyuncuya şu metni yaz" |
-> `EnderChestPlugin.java` | DLL'i kur, VM'i aç, betiği yükle, komutu ilet |
-> `bindings/jvm/rs_jni.cpp` | capi.h ↔ JNI. Dil çekirdeğine dokunmaz |
-> `bindings/jvm/java/.../RaidenScript.java` | Köprünün Java yüzü, `rs-host.js`'in birebir karşılığı |
+Yeni bir sistem eklemek için ayrı jar gerekmiyor, `sistem.rai` dosyasına yeni bir
+bölüm yazılıyor.
 
 ## Kurulum
 
 ```bash
-make jni
-```
-
-sonra:
-
-```bash
+make jni JDK_HOME=/path/to/jdk21
 cd demo/plugin && mvn package
 ```
 
-> `target/RaidenEnderChest.jar` sunucunun `plugins/` klasörüne kopyalanır. DLL
-> jar'ın içinde gelir; plugin açılışta veri klasörüne çıkarıp yükler, elle kopyalama
-> yok.
+`target/RaidenSistem.jar` sunucunun `plugins/` klasörüne kopyalanır. DLL jar'ın
+içinde gelir; plugin açılışta onu veri klasörüne çıkarıp yükler, elle kopyalamak
+gerekmez.
 
-## Asıl fayda: sunucuyu kapatmadan kural değiştirme
+## Sunucuyu kapatmadan kural değiştirme
 
-> `plugins/RaidenEnderChest/enderchest.rai` düzenlenir, oyun içinde `/ec yenile`
-> yazılır. Canlı sunucuda doğrulandı:
+`plugins/RaidenSistem/sistem.rai` dosyasını düzenle, oyunda `/rai yenile` yaz.
+Örneğin `BEKLEME = 5.0` satırı ender sandığının bekleme süresini saniye olarak
+tutuyor.
 
-```
-[00:13:04] Raiden Ender Sandığı kuralları hazır — bekleme 5 sn      ← açılış
-   ... BEKLEME = 5.0 satırı 12.0 yapıldı, /ec yenile ...
-[00:13:27] Raiden Ender Sandığı kuralları hazır — bekleme 12 sn     ← yeniden derlendi
-[00:13:27] enderchest.rai yeniden yüklendi.
-```
-
-> Bozuk düzenleme sunucuyu komutsuz bırakmıyor. Yeni VM ancak sorunsuz kurulursa
-> eskisinin yerine geçiyor:
-
-```
-[00:13:37] ERROR: enderchest.rai yüklenemedi:
-hata: dosya sonunda kapanmamış '('
-   --> enderchest.rai:167:1
-6 hata
-```
-
-> Eski kurallar bu sırada çalışmaya devam etti.
+Düzenleme bozuksa plugin tanıyı sunucu günlüğüne basar ve eski kurallarla devam
+eder. Eski VM ancak yenisi sorunsuz kurulunca kapanıyor.
 
 ## Sınır kuralları (capi.h)
 
-> Nesne geçmez. Oyuncu kimliği UUID dizesi olarak taşınır.
+- Nesne geçmez. Oyuncu kimliği UUID dizesi olarak taşınır.
+- Betiğe dize argümanı geçilemez (`rs_call` yalnızca `double` alır). Komut
+  bağlamını betik kendisi ister: `mc.komutOyuncu()`, `mc.komutArg(0)`. Banka ve
+  mağaza demolarında da böyle.
+- Host'tan gelen sayılar `double`'dır. İndis olarak kullanmadan önce `int()`.
 
-> Betiğe dize argümanı geçilemez (`rs_call` yalnızca `double` alır). Komut
-  bağlamını betik ÇEKER: `mc.komutOyuncu()`, `mc.komutArg(0)`. Banka ve mağaza
-  demolarındaki desenin aynısı.
+`examples/10-minecraft-plugin.rai` bu köprüyle çalışmaz: içinde nesne döndüren
+`mc.yakindakiVarliklar()` ve metotlu `oyuncu.mesaj()` var. O dosya hedef taslağı.
 
-> Host'tan gelen sayılar `double`'dır. İndis olarak kullanmadan önce `int()`.
+## Özyineleme derinliği
 
-> `examples/10-minecraft-plugin.rai` bu köprüyle **çalışmaz**: içinde nesne
-
-> döndüren `mc.yakindakiVarliklar()` ve metotlu `oyuncu.mesaj()` var. O dosya hedef
-> taslağı; çalışan desen budur.
-
-## Bilinen sınır: özyineleme derinliği
-
-> Betik özyinelemesi JVM'in yerel yığınını tüketiyor ve taşma sunucuyu sessizce
-> öldürüyor. Java istisnası yok, `hs_err` günlüğü yok, çıkış kodu 127.
-
-> Bu plugin'in kuralları özyinelemesiz, ama sunucuyu `-Xss16m` ile başlatmak
-> tavsiye edilir. Kalıcı çözüm yorumlayıcıda çağrı derinliği sayacı, bkz.
-> `faz5-web-tasarim.md` (H6).
+Betik özyinelemesi JVM'in yerel yığınını kullanıyor. Yığın taşarsa sunucu Java
+istisnası bile vermeden kapanır, o yüzden köprü VM'i açarken çağrı derinliğini
+400'le sınırlıyor. Sınırı aşan betik yakalanabilir bir `Error` alıyor. Varsayılan
+1 MB yığında ölçtüğüm duvar 500 kare civarındaydı.
 
 ## Minecraft olmadan sınama
 
-> `mc.*` ilkellerinin sahtesini kaydedip kuralları JVM'de doğrudan koşturabilirsin;
-> sunucu gerekmez. Sekiz senaryo böyle doğrulandı: izin yok, bekleme aktif,
-> beklemesiz muafiyet, olmayan oyuncu, başkasının sandığı, hedefe haber, kendi
-> adını yazma, temel izin yok.
+`mc.*` ilkellerinin sahtesini kaydedip kuralları JVM'de doğrudan koşturabilirsin,
+sunucu gerekmez.

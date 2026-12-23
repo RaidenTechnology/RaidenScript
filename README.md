@@ -30,8 +30,6 @@ make test            # C API test suite
 make install         # optional: installs the `rai` command
 ```
 
->  On Windows you can also run `build.ps1`. It finds the toolchain itself and sets `PATH` for that session only. 
-
 >  There are two optional targets
 
 ```bash
@@ -39,7 +37,7 @@ make wasm                          # -> dist/raidenscript.js + .wasm   (needs em
 make jni JDK_HOME=/path/to/jdk21   # -> dist/raidenscript.dll
 ```
 
->  One thing that will catch you: if `w64devkit\bin` is not on `PATH`, g++ cannot find its own assembler and fails with `cannot execute 'as'`. Use `build.ps1`, or put the folder on `PATH` for the session.
+>  One thing that will catch you: if `w64devkit\bin` is not on `PATH`, g++ cannot find its own assembler and fails with `cannot execute 'as'`. Put the folder on `PATH` for the session, in PowerShell with `$env:PATH = "C:\path\to\w64devkit\bin;$env:PATH"`.
 
 ## 2. Your first program
 
@@ -398,7 +396,7 @@ fn onCommand():
 
 > 4.  [`demo/plugin`](demo/plugin) is a Minecraft plugin for Paper 1.21, with an ender-chest command and a custom enchanting table carrying 16 enchants, rarity tiers, slot limits and conflicts. There is one `sistem.rai` and two Java classes that know no game rules at all.
 
-> 5.  [`demo/kapak`](demo/kapak) is the cover image at the top of this file, computed pixel by pixel.
+> 5.  [`demo/kapak`](demo/kapak) draws the cover images in [`media/`](media), computed pixel by pixel.
 
 ## 8. Known limits
 
@@ -414,13 +412,13 @@ fn onCommand():
 
 > 5.   **`s = s + x` in a loop used to be quadratic. Fixed on 28 July 2026.** Every step copied the whole accumulated text, so n pieces cost O(n²). At 60,000 pieces, `+=` took 1879 ms and `s = s + x` took 2382 ms against a 54 ms baseline of `list.push` plus `join`, which is 35 times and 44 times slower. Both now run in about 25 ms, which makes direct accumulation faster than building a list and joining it. So I am withdrawing the advice that used to be here: write the loop the obvious way.
 
-> 6.  Strings are still immutable, as SPEC section 2 says. The interpreter only grows one in place when the value being overwritten is provably the sole owner, which no program can observe. Any alias falls back to copying, and that includes `t = s`, a copy sitting in a list, `s += s`, and a value passed into a function.
+> 6.  Strings are still immutable. The interpreter only grows one in place when the value being overwritten is provably the sole owner, which no program can observe. Any alias falls back to copying, and that includes `t = s`, a copy sitting in a list, `s += s`, and a value passed into a function.
 
 > 7.  **`d["k"] += x` and `list[i] += x` stayed quadratic after that. Fixed on 28 July 2026.** The plain variable case was fixed first, but accumulating into a map key or a list element kept copying, because the read-modify-write path handed back a copy of the value and had no slot to grow. At 60,000 pieces against an 82 ms `list.push` plus `join` baseline, `d["k"] += x` took 3058 ms, `list[i] += x` took 5199 ms and `d.k += x` took 4838 ms, which is 36, 61 and 57 times slower. Compound assignment now takes a pointer to the slot itself when one genuinely exists, and all three run in about 60 ms. The sole-owner rule still applies, so aliases still copy, and a missing key or an out-of-range index still raises rather than quietly creating a slot.
 
 > 8.  **A script returning a string to `rs_call` used to silently yield 0. Fixed on 28 July 2026.** `out` is still `0` for a string result, because `rs_call` carries a `double` in its signature and shipped hosts depend on that, but the text is now readable next to it with `rs_result_str(vm)`. That returns `NULL` when the last call returned something other than a string. Every `rs_call` rebuilds the channel, so there is no stale text left to misread.
 
-> 9.  **A quoted string inside an f-string interpolation used to be a syntax error. Fixed on 28 July 2026.** `f"credit: {player["credit"]}"` did not parse, even though rule 3 of SPEC section 9 has declared it valid since day one. The rule was written and never implemented. The parser was already right; the lexer was cutting the f-string body at the first quote it saw without counting `{...}` depth. It counts now. At depth zero a quote closes the f-string, and inside an interpolation a quote opens an inner string where braces stop counting, so `f"{d["}"]}"` works and a backslash escapes the next character, so `f"{g("a\"b")}"` works too. Nesting an f-string inside an f-string works. Triple-quoted f-strings turned out to be fine already.
+> 9.  **A quoted string inside an f-string interpolation used to be a syntax error. Fixed on 28 July 2026.** `f"credit: {player["credit"]}"` did not parse, even though the language spec has declared it valid since day one. The rule was written and never implemented. The parser was already right; the lexer was cutting the f-string body at the first quote it saw without counting `{...}` depth. It counts now. At depth zero a quote closes the f-string, and inside an interpolation a quote opens an inner string where braces stop counting, so `f"{d["}"]}"` works and a backslash escapes the next character, so `f"{g("a\"b")}"` works too. Nesting an f-string inside an f-string works. Triple-quoted f-strings turned out to be fine already.
 
 > 10.  One edge is still there: a single-quoted f-string has to close on its own line, even in the middle of an interpolation. Break a long expression up, or use `f"""..."""`.
 

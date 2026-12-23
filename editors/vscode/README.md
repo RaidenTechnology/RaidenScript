@@ -20,7 +20,7 @@ beri kurulu eklentileri `extensions.json` kaydından okuyor, klasörü taramıyo
 |---|---|
 | Dilbilgisi | `syntaxes/raidenscript.tmLanguage.json`: 29 anahtar kelime, f-string içi ifadeler, ham dizeler, `view` etiketleri |
 | Girinti | `language-configuration.json`: `:` sonrası artır, `return`/`break` sonrası azalt, offside katlama |
-| Tanımlayıcılar | UTF-8 harf kabul edilir (SPEC 2.2); `değer`, `çarpan`, `ölçüm` doğru renklenir |
+| Tanımlayıcılar | UTF-8 harf kabul edilir; `değer`, `çarpan`, `ölçüm` doğru renklenir |
 | İkon | `icons/rai.png`; Seti gibi dil ikonu destekleyen temalar dosya ağacında gösterir |
 
 ## Sözdizimi renkleri neye bağlanır

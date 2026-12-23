@@ -1,6 +1,6 @@
 # Cover generators
 
-Two covers, both produced by RaidenScript programs. Neither uses a graphics
+Three covers, all produced by RaidenScript programs. None of them uses a graphics
 library, because the language doesn't have one. They work with what it does have:
 numbers, strings, lists, maps, loops.
 
@@ -8,6 +8,7 @@ numbers, strings, lists, maps, loops.
 |---|---|---|
 | [`kapak-ascii.rai`](kapak-ascii.rai) | ASCII art, a red bolt and the wordmark. Prints the text, or a PPM image of that text. | ~6 s |
 | [`kapak.rai`](kapak.rai) | A shaded 630×500 image, computed pixel by pixel. | ~45 s |
+| [`kapak-kirmizi.rai`](kapak-kirmizi.rai) | The same image in red and black. | same |
 
 ```bash
 rai demo/kapak/kapak-ascii.rai > cover.ppm     # CIKTI = "ppm"  (default)
@@ -46,7 +47,7 @@ In `"ppm"` mode the same grid is rendered with the same font, this time at pixel
 resolution: 6×8 pixels per cell. Each pixel row expands the glyph row of every
 cell once, then walks across, which keeps the map lookup out of the inner loop.
 
-`kapak.rai` skips characters entirely and evaluates every pixel: three radial
+`kapak.rai` and `kapak-kirmizi.rai` skip characters entirely and evaluate every pixel: three radial
 falloffs for the mesh gradient, a modulo for the grid, the same polygon for the
 bolt, and a rim light from sampling the polygon three pixels to each side.
 
@@ -73,9 +74,9 @@ png = (b'\x89PNG\r\n\x1a\n'
 open('cover.png','wb').write(png)
 ```
 
-## The one performance rule
+## Why rows are joined from a list
 
-Rows are collected in a list and joined once. Writing `row = row + pixel` in the
-inner loop would be quadratic (measured 7.3× slower at 12,000 pieces), which at
-these image sizes is the difference between a coffee break and a working script.
-If you remember one thing about performance in this language, remember this one.
+Rows are collected in a list and joined once. When I wrote these programs,
+`row = row + pixel` in the inner loop was quadratic and ran 7.3× slower at
+12,000 pieces. That was fixed on 28 July 2026, so today you can write the loop
+either way.
